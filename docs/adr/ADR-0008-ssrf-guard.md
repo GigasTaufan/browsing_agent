@@ -31,3 +31,9 @@ adalah intranet satu host. Verifikasi memakai `fetch` yang sama lintas HTTP dan 
 - Domain publik (mis. `example.com`) tetap dapat di-fetch; URL yang gagal di-resolve
   diperlakukan sebagai diblokir (fail-closed).
 - `tests/test_guardrails.py` memverifikasi setiap kategori.
+
+## Amendment 2026-11-28
+
+Redirect HTTP dan robots.txt kini divalidasi per hop (ADR-0011). Selenium hanya
+membuka URL final yang sudah tervalidasi dan memeriksa `driver.current_url`
+sebelum evidence disimpan; isolasi penuh browser/DNS pinning tetap T1.6.

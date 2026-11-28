@@ -4,6 +4,18 @@ Semua perubahan signifikan pada proyek ini didokumentasikan di file ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/),
 dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Startup menolak API/UI/provider/SearXNG secret yang placeholder, <32 karakter, atau <8 karakter unik.
+- HTTP dan robots.txt memvalidasi setiap hop redirect; Selenium hanya membuka URL final tervalidasi dan memeriksa `current_url` sebelum evidence disimpan.
+- Host internal Chrome diblokir lewat resolver rules.
+
+### Changed
+
+- **BREAKING**: `FETCH_MAX_REDIRECTS` wajib di `.env` (referensi 5); secret lama yang pendek harus dirotasi.
+
 ## [2.0.0] - 2026-11-28
 
 ### Added

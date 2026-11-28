@@ -510,10 +510,13 @@ stack ke jaringan tidak tepercaya sebelum M1 selesai.
 
 | ID | Severity | Isu | Target |
 |---|---|---|---|
-| SEC-01 | Critical | SSRF dapat melewati guardrail lewat redirect HTTP, navigasi JavaScript Selenium, dan redirect robots.txt | M1 |
-| SEC-02 | High | Nilai placeholder `.env.example` diterima sebagai kredensial nyata | M1 |
+| SEC-01 | Critical | Residual SSRF browser: JS/meta-refresh ke IP privat literal. Jalur redirect HTTP/robots sudah divalidasi per hop di M1-A. | B |
 | SEC-03 | High | `/ui-api/` tidak diautentikasi di Nginx; `UI_API_KEY` tidak ditegakkan; kuota UI dibagi | M1 |
 | REL-01 | High | Budget retry fetch + LLM dapat melebihi timeout proxy 60 detik | M2 |
 | REL-03 | High | `driver.get` tidak memiliki page-load timeout | M2 |
+
+**Ditutup di M1-A:** SEC-02 (placeholder/secret lemah ditolak saat startup) dan
+redirect HTTP/robots (validasi per hop, final-URL browser preflight). Residual
+browser JS/IP privat dilacak sebagai SEC-01 target B/T1.6.
 
 SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

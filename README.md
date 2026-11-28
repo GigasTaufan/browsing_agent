@@ -118,7 +118,7 @@ uv run python -m pytest tests/
 
 ## Konfigurasi Environment
 
-Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `config.py` tidak menyimpan nilai default; variabel yang hilang membuat startup gagal cepat (fail-fast) dengan pesan error yang menyebut nama variabelnya. Kolom "Default" di bawah adalah nilai referensi dari `.env.example`.
+Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `config.py` tidak menyimpan nilai default; variabel yang hilang membuat startup gagal cepat (fail-fast) dengan pesan error yang menyebut nama variabelnya. Kolom "Default" di bawah adalah nilai referensi dari `.env.example`. Secret (API key, UI key, provider key, `SEARXNG_SECRET`) ditolak saat startup jika memakai placeholder, <32 karakter, atau <8 karakter unik; key lama yang pendek harus dirotasi.
 
 | Variabel | Default | Keterangan |
 |----------|---------|------------|
@@ -160,6 +160,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `REQUEST_TIMEOUT` | `30` | Timeout HTTP request (detik) |
 | `BROWSER_FALLBACK_ENABLED` | `true` | Aktifkan Selenium fallback |
 | `FETCH_MAX_RETRIES` | `3` | Retry fetch HTTP dengan exponential backoff |
+| `FETCH_MAX_REDIRECTS` | `5` | Maksimum redirect HTTP/robots yang divalidasi per fetch |
 | `BROWSER_WAIT_TIMEOUT` | `10` | Timeout explicit wait Selenium (detik) |
 | `FETCH_MAX_CONTENT_CHARS` | `3000` | Maksimum karakter konten yang dikirim ke LLM per halaman |
 | `FETCH_BACKOFF_BASE_SECONDS` | `2.0` | Basis backoff eksponensial retry HTTP (`base ** attempt`) |
@@ -226,6 +227,7 @@ Jangan gunakan kredensial provider nyata dalam pengujian. Tes unit API memakai a
 
 - Jaringan API tidak dipublikasikan langsung ke host; akses caller dilakukan lewat Nginx.
 - `/api/` meneruskan header `Authorization` caller apa adanya, sedangkan `/ui-api/` menggunakan `UI_TO_API_KEY` dari environment Nginx (ADR-0009).
+- Redirect HTTP/robots divalidasi per hop; browser hanya membuka URL final tervalidasi dan memeriksa `current_url` sebelum menyimpan evidence (ADR-0011). Residual JS/IP privat ditangani T1.6.
 - Halaman UI merupakan halaman uji, bukan autentikasi pengguna. **Tidak ada autentikasi UI.** Semua pengakses dapat memakai API melalui `/ui-api/`; `UI_API_KEY` belum ditegakkan oleh Nginx dan tidak dikirim browser. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface. Batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). Temuan terbuka: `docs/PRD.md` §12.
 - Jangan mengekspos port HTTP `8080` ke jaringan yang tidak tepercaya. HTTPS intranet wajib disediakan oleh reverse proxy atau terminasi TLS di depan Nginx.
 - Trace MLflow `browsing_agent.request` menyimpan pertanyaan pengguna dan jawaban akhir mentah, serta metadata citation. Batasi akses dan retensi experiment sesuai kebijakan privasi data.

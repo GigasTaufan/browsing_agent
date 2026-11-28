@@ -4,6 +4,7 @@ Mock urllib.request untuk menghindari request HTTP nyata.
 """
 
 import urllib.error
+import urllib.request
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -48,7 +49,7 @@ def test_robots_allow_specific_path(mock_urlopen):
 
 def test_robots_fetch_error(capsys):
     """Jika gagal fetch robots.txt, anggap diizinkan (fail-open default)."""
-    with patch("urllib.request.urlopen", side_effect=Exception("timeout")):
+    with patch("policy.robots._open_robots", side_effect=Exception("timeout")):
         allowed = is_url_allowed("https://example.com/page")
     assert allowed is True
     captured = capsys.readouterr()
@@ -59,7 +60,7 @@ def test_robots_fetch_error_fail_closed(monkeypatch):
     """ROBOTS_FAIL_OPEN=false: error fetch (non-404) menolak URL."""
     monkeypatch.setattr("policy.robots.config.ROBOTS_FAIL_OPEN", False)
 
-    with patch("urllib.request.urlopen", side_effect=Exception("timeout")):
+    with patch("policy.robots._open_robots", side_effect=Exception("timeout")):
         allowed = is_url_allowed("https://example.com/page")
 
     assert allowed is False
@@ -70,7 +71,7 @@ def test_robots_404_allows_even_when_fail_closed(monkeypatch):
     monkeypatch.setattr("policy.robots.config.ROBOTS_FAIL_OPEN", False)
     error = urllib.error.HTTPError("https://example.com/robots.txt", 404, "Not Found", None, None)
 
-    with patch("urllib.request.urlopen", side_effect=error):
+    with patch("policy.robots._open_robots", side_effect=error):
         allowed = is_url_allowed("https://example.com/page")
 
     assert allowed is True
@@ -91,6 +92,50 @@ def test_robots_parse_error_follows_policy(monkeypatch, fail_open, expected):
     assert allowed is expected
 
 
+def test_redirect_to_private_is_rejected(monkeypatch):
+    monkeypatch.setattr(
+        "policy.robots.is_url_blocked",
+        lambda url: (True, "[Guardrail]: alamat internal") if "127.0.0.1" in url else (False, ""),
+    )
+    handler = robots._SafeRedirectHandler()
+    request = urllib.request.Request("https://example.com/robots.txt")
+
+    with pytest.raises(urllib.error.HTTPError, match="Redirect ditolak"):
+        handler.redirect_request(
+            request,
+            None,
+            302,
+            "Found",
+            {"location": "http://127.0.0.1/robots.txt"},
+            "http://127.0.0.1/robots.txt",
+        )
+
+
+def test_redirect_to_public_is_allowed(monkeypatch):
+    monkeypatch.setattr("policy.robots.is_url_blocked", lambda url: (False, ""))
+    handler = robots._SafeRedirectHandler()
+    request = urllib.request.Request("https://example.com/robots.txt")
+
+    redirected = handler.redirect_request(
+        request,
+        None,
+        302,
+        "Found",
+        {"location": "/robots.txt"},
+        "/robots.txt",
+    )
+
+    assert redirected.full_url == "https://example.com/robots.txt"
+
+
+def test_redirect_handler_uses_configured_limit(monkeypatch):
+    monkeypatch.setattr(robots.config, "FETCH_MAX_REDIRECTS", 3)
+
+    handler = robots._SafeRedirectHandler()
+
+    assert handler.max_redirections == 3
+
+
 # --- Helper fixture ---
 @pytest.fixture
 def mock_urlopen():
@@ -105,7 +150,7 @@ def mock_urlopen():
             mock_resp.__exit__ = lambda s, *a: False
             return mock_resp
 
-        patcher = patch("urllib.request.urlopen", side_effect=side_effect)
+        patcher = patch("policy.robots._open_robots", side_effect=side_effect)
         patcher.start()
         return patcher
 

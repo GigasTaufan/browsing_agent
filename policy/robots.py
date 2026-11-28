@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import config
+from policy.guardrails import is_url_blocked
 
 # Cache robots.txt parser per domain: {domain: RobotFileParser}
 _robots_cache: dict[str, RobotFileParser] = {}
@@ -22,6 +23,33 @@ def _get_robots_url(target_url: str) -> str:
     parsed = urlparse(target_url)
     base = f"{parsed.scheme}://{parsed.netloc}"
     return urljoin(base, "/robots.txt")
+
+
+def _open_robots(request: urllib.request.Request):
+    """Buka robots.txt dengan redirect handler yang memvalidasi setiap target."""
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    return opener.open(request, timeout=config.REQUEST_TIMEOUT)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Tolak redirect robots.txt menuju URL yang diblokir guardrail."""
+
+    def __init__(self):
+        super().__init__()
+        self.max_redirections = config.FETCH_MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urljoin(req.full_url, newurl)
+        blocked, reason = is_url_blocked(target)
+        if blocked:
+            raise urllib.error.HTTPError(
+                target,
+                code,
+                f"Redirect ditolak: {reason}",
+                headers,
+                fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, target)
 
 
 def _fetch_robots_txt(robots_url: str) -> RobotFileParser:
@@ -38,7 +66,7 @@ def _fetch_robots_txt(robots_url: str) -> RobotFileParser:
             headers={"User-Agent": config.USER_AGENT},
             method="GET",
         )
-        with urllib.request.urlopen(req, timeout=config.REQUEST_TIMEOUT) as response:
+        with _open_robots(req) as response:
             # Parse langsung dari bytes response
             rp.parse(response.read().decode("utf-8", errors="replace").splitlines())
     except Exception as e:

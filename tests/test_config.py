@@ -18,6 +18,7 @@ _REQUIRED_VARS = [
     "REQUEST_TIMEOUT",
     "BROWSER_FALLBACK_ENABLED",
     "FETCH_MAX_RETRIES",
+    "FETCH_MAX_REDIRECTS",
     "BROWSER_WAIT_TIMEOUT",
     "FETCH_MAX_CONTENT_CHARS",
     "USER_AGENT",
@@ -408,3 +409,11 @@ def test_valid_long_secrets_accepted(monkeypatch):
 
     assert reloaded.API_ALLOWED_KEYS[0] == _VALID_CALLER_KEY
     assert reloaded.SEARXNG_SECRET == _VALID_SEARXNG_SECRET
+
+
+def test_fetch_max_redirects_parsed(monkeypatch):
+    monkeypatch.setenv("FETCH_MAX_REDIRECTS", "7")
+
+    reloaded = importlib.reload(config)
+
+    assert reloaded.FETCH_MAX_REDIRECTS == 7

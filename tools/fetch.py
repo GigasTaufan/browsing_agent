@@ -7,6 +7,7 @@ Mematuhi robots.txt, rate limit, dan guardrails.
 
 import threading
 import time
+from urllib.parse import urljoin
 
 import httpx
 from langchain.tools import tool
@@ -31,6 +32,11 @@ from policy.rate_limit import DomainRateLimiter
 from policy.robots import is_url_allowed
 from tools.extract import extract_page
 
+
+class RedirectBlockedError(Exception):
+    """Redirect menuju URL yang diblokir guardrail."""
+
+
 # --- Singleton Browser Session ---
 _browser_instance: webdriver.Chrome | None = None
 _browser_lock = threading.Lock()
@@ -49,6 +55,9 @@ def _get_browser() -> webdriver.Chrome:
         chrome_options.add_argument("--no-sandbox")
         chrome_options.add_argument("--disable-dev-shm-usage")
         chrome_options.add_argument(f"--user-agent={config.USER_AGENT}")
+        internal_hosts = ("api", "redis", "searxng", "localhost", "host.docker.internal")
+        host_rules = ", ".join(f"MAP {host} ~NOTFOUND" for host in internal_hosts)
+        chrome_options.add_argument(f"--host-resolver-rules={host_rules}")
 
         chromedriver_path = config.CHROMEDRIVER_PATH
         if chromedriver_path:
@@ -77,9 +86,11 @@ class HttpFetcher:
         self.client = httpx.Client(
             headers={"User-Agent": config.USER_AGENT},
             timeout=config.REQUEST_TIMEOUT,
-            follow_redirects=True,
+            follow_redirects=False,
         )
         self.max_retries = config.FETCH_MAX_RETRIES
+        self.max_redirects = config.FETCH_MAX_REDIRECTS
+        self.last_url: str | None = None
 
     def fetch(self, url: str) -> tuple[int, str, str]:
         """
@@ -88,11 +99,34 @@ class HttpFetcher:
         Returns:
             (status_code, content_type, content_text)
         """
+        self.last_url = None
         for attempt in range(1, self.max_retries + 1):
+            current = url
             try:
-                response = self.client.get(url)
-                content_type = response.headers.get("content-type", "").lower()
-                return response.status_code, content_type, response.text
+                for hop in range(self.max_redirects + 1):
+                    response = self.client.get(current)
+                    content_type = response.headers.get("content-type", "").lower()
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            self.last_url = str(response.url)
+                            return response.status_code, content_type, response.text
+                        next_url = urljoin(str(response.url), location)
+                        blocked, reason = is_url_blocked(next_url)
+                        if blocked:
+                            raise RedirectBlockedError(reason)
+                        if hop >= self.max_redirects:
+                            raise RedirectBlockedError(
+                                f"[Guardrail]: Terlalu banyak redirect "
+                                f"(maksimum {self.max_redirects})."
+                            )
+                        current = next_url
+                        continue
+                    self.last_url = str(response.url)
+                    return response.status_code, content_type, response.text
+
+            except RedirectBlockedError:
+                raise
 
             except (httpx.TimeoutException, httpx.ConnectError) as e:
                 wait = config.FETCH_BACKOFF_BASE_SECONDS**attempt
@@ -198,9 +232,12 @@ def browse_tool(url: str) -> str:
 
     # 5) HTTP fetch (primary)
     print(f"\n[Browser Tool]: Fetching {url} via HTTP...")
-    with _fetcher_lock:
-        fetcher = _get_http_fetcher()
-        status, content_type, html = fetcher.fetch(url)
+    try:
+        with _fetcher_lock:
+            fetcher = _get_http_fetcher()
+            status, content_type, html = fetcher.fetch(url)
+    except RedirectBlockedError as e:
+        return str(e)
 
     if status == 0:
         return f"[Browser Tool]: Gagal fetch {url} setelah {fetcher.max_retries} retry."
@@ -225,15 +262,26 @@ def browse_tool(url: str) -> str:
     # 7) Ekstraksi sekali; HTML tidak diparse ulang untuk deteksi JS-heavy.
     extracted = extract_page(html, url, status_code=status)
     if config.BROWSER_FALLBACK_ENABLED and _is_js_heavy(content_type, extracted.main_text):
+        final_url = getattr(fetcher, "last_url", None)
+        if not isinstance(final_url, str) or not final_url:
+            final_url = url
+        blocked, reason = is_url_blocked(final_url)
+        if blocked:
+            return reason
         print("[Browser Tool]: Teks halaman terlalu pendek, mencoba fallback via Selenium...")
         try:
             with _browser_lock:
                 driver = _get_browser()
-                driver.get(url)
+                driver.get(final_url)
                 # Explicit wait: deteksi <body> hadir, maksimal BROWSER_WAIT_TIMEOUT detik.
                 body_element = WebDriverWait(driver, config.BROWSER_WAIT_TIMEOUT).until(
                     EC.presence_of_element_located((By.TAG_NAME, "body"))
                 )
+                current_url = getattr(driver, "current_url", None)
+                if isinstance(current_url, str) and current_url:
+                    blocked, reason = is_url_blocked(current_url)
+                    if blocked:
+                        return reason
                 body_text = body_element.text
                 cleaned = " ".join(body_text.split())
 

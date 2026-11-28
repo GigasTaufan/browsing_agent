@@ -245,3 +245,165 @@ def test_error_page_is_not_browsed_or_stored_as_source(fetcher, monkeypatch):
     assert "HTTP 404" in result
     assert get_run_state().evidence_store.items == []
     browser.assert_not_called()
+
+
+def _redirect_response(status: int, url: str, location: str) -> Mock:
+    response = Mock()
+    response.status_code = status
+    response.url = url
+    response.headers = {"location": location, "content-type": "text/html"}
+    response.is_redirect = 300 <= status < 400
+    response.text = ""
+    return response
+
+
+def _ok_response(url: str, text: str = "<body>ok</body>") -> Mock:
+    response = Mock()
+    response.status_code = 200
+    response.url = url
+    response.headers = {"content-type": "text/html"}
+    response.is_redirect = False
+    response.text = text
+    return response
+
+
+def test_redirect_to_private_blocked_before_second_request(monkeypatch):
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = Mock()
+    fetcher.client.get.return_value = _redirect_response(
+        302, "https://public.example/a", "http://169.254.169.254/latest"
+    )
+    monkeypatch.setattr(
+        fetch,
+        "is_url_blocked",
+        lambda url: (True, "[Guardrail]: alamat privat") if "169.254" in url else (False, ""),
+    )
+
+    with pytest.raises(fetch.RedirectBlockedError, match="alamat privat"):
+        fetcher.fetch("https://public.example/a")
+
+    assert fetcher.client.get.call_count == 1
+
+
+def test_redirect_chain_blocks_private_hop(monkeypatch):
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = Mock()
+    fetcher.client.get.side_effect = [
+        _redirect_response(302, "https://public.example/a", "https://public2.example/b"),
+        _redirect_response(302, "https://public2.example/b", "http://10.0.0.1/"),
+    ]
+    monkeypatch.setattr(
+        fetch,
+        "is_url_blocked",
+        lambda url: (True, "[Guardrail]: alamat privat") if "10.0.0.1" in url else (False, ""),
+    )
+
+    with pytest.raises(fetch.RedirectBlockedError, match="alamat privat"):
+        fetcher.fetch("https://public.example/a")
+
+    assert fetcher.client.get.call_count == 2
+
+
+def test_redirect_records_final_url_for_browser_preflight(monkeypatch):
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = Mock()
+    fetcher.client.get.side_effect = [
+        _redirect_response(302, "https://public.example/a", "https://final.example/page"),
+        _ok_response("https://final.example/page"),
+    ]
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+
+    status, content_type, text = fetcher.fetch("https://public.example/a")
+
+    assert (status, content_type, text) == (200, "text/html", "<body>ok</body>")
+    assert fetcher.last_url == "https://final.example/page"
+
+
+def test_redirect_limit_stops_loop(monkeypatch):
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = Mock()
+    fetcher.max_redirects = 2
+    fetcher.client.get.side_effect = [
+        _redirect_response(302, "https://a.example/", "https://b.example/"),
+        _redirect_response(302, "https://b.example/", "https://c.example/"),
+        _redirect_response(302, "https://c.example/", "https://d.example/"),
+    ]
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+
+    with pytest.raises(fetch.RedirectBlockedError, match="Terlalu banyak redirect"):
+        fetcher.fetch("https://a.example/")
+
+    assert fetcher.client.get.call_count == 3
+
+
+def test_browse_tool_returns_guardrail_on_blocked_redirect(fetcher):
+    fetcher.fetch.side_effect = fetch.RedirectBlockedError("[Guardrail]: alamat privat")
+
+    result = fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+    assert "Guardrail" in result
+    assert get_run_state().evidence_store.items == []
+
+
+def test_browser_fallback_uses_validated_final_url(fetcher, monkeypatch):
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
+    fetcher.fetch.return_value = (200, "text/html", "<body>short</body>")
+    fetcher.last_url = "https://final.example/page"
+    driver = Mock()
+    driver.current_url = "https://final.example/page"
+    driver.find_element.return_value = SimpleNamespace(text="Browser article")
+    monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+
+    result = fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+    assert "Browser article" in result
+    driver.get.assert_called_once_with("https://final.example/page")
+
+
+def test_browser_redirect_to_private_is_not_stored(fetcher, monkeypatch):
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
+    fetcher.fetch.return_value = (200, "text/html", "<body>short</body>")
+    fetcher.last_url = "https://public.example/page"
+    driver = Mock()
+    driver.current_url = "http://127.0.0.1/admin"
+    driver.find_element.return_value = SimpleNamespace(text="internal secret")
+    monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
+    monkeypatch.setattr(
+        fetch,
+        "is_url_blocked",
+        lambda url: (True, "[Guardrail]: alamat internal") if "127.0.0.1" in url else (False, ""),
+    )
+
+    result = fetch.browse_tool.invoke({"url": "https://public.example/page"})
+
+    assert "Guardrail" in result
+    assert get_run_state().evidence_store.items == []
+
+
+def test_browser_blocks_internal_hostnames(monkeypatch):
+    monkeypatch.setattr(config, "CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
+    monkeypatch.setattr(config, "CHROME_BIN", "/usr/bin/chromium")
+    monkeypatch.setattr(fetch, "_browser_instance", None)
+    driver = Mock()
+    chrome_factory = Mock(return_value=driver)
+    monkeypatch.setattr(fetch, "Service", Mock())
+    monkeypatch.setattr(fetch.webdriver, "Chrome", chrome_factory)
+
+    try:
+        assert fetch._get_browser() is driver
+        options = chrome_factory.call_args.kwargs["options"]
+        rules = [
+            argument
+            for argument in options.arguments
+            if argument.startswith("--host-resolver-rules=")
+        ]
+        assert rules
+        assert "MAP api ~NOTFOUND" in rules[0]
+        assert "MAP redis ~NOTFOUND" in rules[0]
+    finally:
+        fetch._browser_instance = None

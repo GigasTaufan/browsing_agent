@@ -13,12 +13,17 @@ os.environ.setdefault("MLFLOW_ENABLE_ASYNC_TRACE_LOGGING", "false")
 # bergantung isi .env developer; hanya variabel yang tidak terdaftar di sini (opsional)
 # yang tetap dibaca dari .env.
 TEST_ENV_DEFAULTS = {
-    "API_ALLOWED_KEYS": "test-caller-key,test-ui-key,test-ui-to-api-key",
-    "UI_API_KEY": "test-ui-key",
-    "UI_TO_API_KEY": "test-ui-to-api-key",
-    "SEARXNG_SECRET": "test-searxng-secret",
+    "API_ALLOWED_KEYS": (
+        "test-caller-key-0123456789abcdef0123456789abcdef,"
+        "test-ui-key-0123456789abcdef0123456789abcdef,"
+        "test-ui-to-api-key-0123456789abcdef0123456789abcdef"
+    ),
+    "UI_API_KEY": "test-ui-key-0123456789abcdef0123456789abcdef",
+    "UI_TO_API_KEY": "test-ui-to-api-key-0123456789abcdef0123456789abcdef",
+    "SEARXNG_SECRET": "test-searxng-secret-0123456789abcdef0123456789abcdef",
     "SEARXNG_CONTACT_URL": "mailto:admin@example.com",
-    "MODELHUB_API_KEY": "test-modelhub-key",
+    "MODELHUB_API_KEY": "test-modelhub-key-0123456789abcdef0123456789abcdef",
+    "AZURE_OPENAI_API_KEY": "",
     "MODELHUB_BASE_URL": "https://modelhub.test/v1",
     "MODELHUB_MODEL_NAME": "test-model",
     "MODELHUB_USER_AGENT": "curl/8.0",

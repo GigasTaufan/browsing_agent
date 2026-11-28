@@ -187,8 +187,8 @@ def test_missing_ui_api_key_fails_fast(monkeypatch):
 
 def test_ui_api_key_must_be_allowed(monkeypatch):
     _isolate_env(monkeypatch)
-    monkeypatch.setenv("API_ALLOWED_KEYS", "caller-key")
-    monkeypatch.setenv("UI_API_KEY", "ui-key")
+    monkeypatch.setenv("API_ALLOWED_KEYS", _VALID_CALLER_KEY)
+    monkeypatch.setenv("UI_API_KEY", _VALID_UI_KEY)
 
     with pytest.raises(ValueError, match="harus tercantum di API_ALLOWED_KEYS"):
         importlib.reload(config)
@@ -196,9 +196,9 @@ def test_ui_api_key_must_be_allowed(monkeypatch):
 
 def test_nginx_service_key_must_be_allowed(monkeypatch):
     _isolate_env(monkeypatch)
-    monkeypatch.setenv("API_ALLOWED_KEYS", "caller-key,ui-key")
-    monkeypatch.setenv("UI_API_KEY", "ui-key")
-    monkeypatch.setenv("UI_TO_API_KEY", "nginx-key")
+    monkeypatch.setenv("API_ALLOWED_KEYS", f"{_VALID_CALLER_KEY},{_VALID_UI_KEY}")
+    monkeypatch.setenv("UI_API_KEY", _VALID_UI_KEY)
+    monkeypatch.setenv("UI_TO_API_KEY", _VALID_UI_TO_KEY)
 
     with pytest.raises(ValueError, match="UI_TO_API_KEY"):
         importlib.reload(config)
@@ -206,31 +206,31 @@ def test_nginx_service_key_must_be_allowed(monkeypatch):
 
 def test_nginx_service_key_defaults_to_ui_key(monkeypatch):
     _isolate_env(monkeypatch)
-    monkeypatch.setenv("API_ALLOWED_KEYS", "caller-key,ui-key")
-    monkeypatch.setenv("UI_API_KEY", "ui-key")
+    monkeypatch.setenv("API_ALLOWED_KEYS", f"{_VALID_CALLER_KEY},{_VALID_UI_KEY}")
+    monkeypatch.setenv("UI_API_KEY", _VALID_UI_KEY)
     monkeypatch.delenv("UI_TO_API_KEY", raising=False)
 
     reloaded = importlib.reload(config)
 
-    assert reloaded.UI_TO_API_KEY == "ui-key"
+    assert reloaded.UI_TO_API_KEY == _VALID_UI_KEY
 
 
 def test_allowed_keys_parsed_without_blank_entries(monkeypatch):
     _isolate_env(monkeypatch)
-    monkeypatch.setenv("API_ALLOWED_KEYS", " caller-a , ,ui-key, ")
-    monkeypatch.setenv("UI_API_KEY", "ui-key")
+    monkeypatch.setenv("API_ALLOWED_KEYS", f" {_VALID_CALLER_KEY} , ,{_VALID_UI_KEY}, ")
+    monkeypatch.setenv("UI_API_KEY", _VALID_UI_KEY)
     monkeypatch.delenv("UI_TO_API_KEY", raising=False)
 
     reloaded = importlib.reload(config)
 
-    assert reloaded.API_ALLOWED_KEYS == ("caller-a", "ui-key")
-    assert reloaded.UI_API_KEY == "ui-key"
+    assert reloaded.API_ALLOWED_KEYS == (_VALID_CALLER_KEY, _VALID_UI_KEY)
+    assert reloaded.UI_API_KEY == _VALID_UI_KEY
 
 
 def test_incomplete_modelhub_config_fails_fast(monkeypatch):
     _isolate_env(monkeypatch)
     _clear_llm_keys(monkeypatch)
-    monkeypatch.setenv("MODELHUB_API_KEY", "modelhub-key")
+    monkeypatch.setenv("MODELHUB_API_KEY", _VALID_MODELHUB_KEY)
     monkeypatch.delenv("MODELHUB_BASE_URL", raising=False)
 
     with pytest.raises(ValueError, match="MODELHUB_BASE_URL dan MODELHUB_MODEL_NAME"):
@@ -248,14 +248,14 @@ def test_no_llm_provider_fails_fast(monkeypatch):
 def test_complete_azure_credentials_allow_startup_without_modelhub(monkeypatch):
     _isolate_env(monkeypatch)
     _clear_llm_keys(monkeypatch)
-    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "azure-key")
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", _VALID_AZURE_KEY)
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://azure.example/")
     monkeypatch.setenv("AZURE_OPENAI_PREVIEW_API_VERSION", "2024-12-01-preview")
 
     reloaded = importlib.reload(config)
 
     assert reloaded.MODELHUB_API_KEY is None
-    assert reloaded.AZURE_OPENAI_API_KEY == "azure-key"
+    assert reloaded.AZURE_OPENAI_API_KEY == _VALID_AZURE_KEY
 
 
 def test_unknown_search_provider_fails_fast(monkeypatch):
@@ -303,3 +303,108 @@ def test_optional_browser_paths_are_read_from_env(monkeypatch):
 
     assert reloaded.CHROME_BIN == "/opt/chromium"
     assert reloaded.CHROMEDRIVER_PATH == "/opt/chromedriver"
+
+
+_VALID_CALLER_KEY = "caller-0123456789abcdef0123456789abcdef"
+_VALID_UI_KEY = "ui-0123456789abcdef0123456789abcdef"
+_VALID_UI_TO_KEY = "ui-to-0123456789abcdef0123456789abcdef"
+_VALID_MODELHUB_KEY = "modelhub-0123456789abcdef0123456789abcdef"
+_VALID_AZURE_KEY = "azure-0123456789abcdef0123456789abcdef"
+_VALID_SEARXNG_SECRET = "searxng-0123456789abcdef0123456789abcdef"
+
+
+def _set_valid_api_keys(monkeypatch):
+    monkeypatch.setenv(
+        "API_ALLOWED_KEYS",
+        f"{_VALID_CALLER_KEY},{_VALID_UI_KEY},{_VALID_UI_TO_KEY}",
+    )
+    monkeypatch.setenv("UI_API_KEY", _VALID_UI_KEY)
+    monkeypatch.setenv("UI_TO_API_KEY", _VALID_UI_TO_KEY)
+
+
+def test_placeholder_api_key_rejected(monkeypatch):
+    _isolate_env(monkeypatch)
+    monkeypatch.setenv("API_ALLOWED_KEYS", "replace-with-caller-key")
+    monkeypatch.setenv("UI_API_KEY", "replace-with-ui-key")
+
+    with pytest.raises(ValueError, match="placeholder"):
+        importlib.reload(config)
+
+
+def test_placeholder_ui_key_rejected(monkeypatch):
+    _isolate_env(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    monkeypatch.setenv("UI_API_KEY", "replace-with-ui-key")
+
+    with pytest.raises(ValueError, match="UI_API_KEY.*placeholder"):
+        importlib.reload(config)
+
+
+def test_placeholder_modelhub_key_rejected(monkeypatch):
+    _isolate_env(monkeypatch)
+    _clear_llm_keys(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    monkeypatch.setenv("MODELHUB_API_KEY", "your-modelhub-api-key-here")
+    monkeypatch.setenv("MODELHUB_BASE_URL", "https://modelhub.example/v1")
+    monkeypatch.setenv("MODELHUB_MODEL_NAME", "your-model-name")
+
+    with pytest.raises(ValueError, match="MODELHUB_API_KEY.*placeholder"):
+        importlib.reload(config)
+
+
+def test_placeholder_searxng_secret_rejected(monkeypatch):
+    _isolate_env(monkeypatch)
+    _clear_llm_keys(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    monkeypatch.setenv("MODELHUB_API_KEY", _VALID_MODELHUB_KEY)
+    monkeypatch.setenv("MODELHUB_BASE_URL", "https://modelhub.example/v1")
+    monkeypatch.setenv("MODELHUB_MODEL_NAME", "model")
+    monkeypatch.setenv("SEARXNG_SECRET", "replace-with-random-searxng-secret")
+
+    with pytest.raises(ValueError, match="SEARXNG_SECRET.*placeholder"):
+        importlib.reload(config)
+
+
+def test_short_secret_rejected(monkeypatch):
+    _isolate_env(monkeypatch)
+    monkeypatch.setenv("API_ALLOWED_KEYS", "short-key")
+    monkeypatch.setenv("UI_API_KEY", "short-key")
+
+    with pytest.raises(ValueError, match="terlalu pendek"):
+        importlib.reload(config)
+
+
+def test_low_entropy_secret_rejected(monkeypatch):
+    _isolate_env(monkeypatch)
+    monkeypatch.setenv("API_ALLOWED_KEYS", "a" * 32)
+    monkeypatch.setenv("UI_API_KEY", "a" * 32)
+
+    with pytest.raises(ValueError, match="tidak cukup acak"):
+        importlib.reload(config)
+
+
+def test_secret_error_does_not_echo_value(monkeypatch):
+    _isolate_env(monkeypatch)
+    placeholder = "replace-with-caller-key"
+    monkeypatch.setenv("API_ALLOWED_KEYS", placeholder)
+    monkeypatch.setenv("UI_API_KEY", placeholder)
+
+    with pytest.raises(ValueError) as excinfo:
+        importlib.reload(config)
+
+    assert placeholder not in str(excinfo.value)
+
+
+def test_valid_long_secrets_accepted(monkeypatch):
+    _isolate_env(monkeypatch)
+    _clear_llm_keys(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    monkeypatch.setenv("MODELHUB_API_KEY", _VALID_MODELHUB_KEY)
+    monkeypatch.setenv("MODELHUB_BASE_URL", "https://modelhub.example/v1")
+    monkeypatch.setenv("MODELHUB_MODEL_NAME", "model")
+    monkeypatch.setenv("SEARXNG_SECRET", _VALID_SEARXNG_SECRET)
+
+    reloaded = importlib.reload(config)
+
+    assert reloaded.API_ALLOWED_KEYS[0] == _VALID_CALLER_KEY
+    assert reloaded.SEARXNG_SECRET == _VALID_SEARXNG_SECRET

@@ -71,6 +71,26 @@ def _require(names: list[str]) -> None:
         )
 
 
+_MIN_SECRET_LENGTH = 32
+_MIN_SECRET_UNIQUE_CHARS = 8
+_PLACEHOLDER_MARKERS = ("replace-with", "your-", "changeme", "dummy", "placeholder")
+
+
+def _validate_secret(name: str, value: str) -> None:
+    """Tolak secret placeholder atau terlalu lemah tanpa mencetak nilainya."""
+    lowered = value.casefold()
+    if any(marker in lowered for marker in _PLACEHOLDER_MARKERS) or lowered.endswith("-here"):
+        raise ValueError(
+            f"{name} masih memakai nilai placeholder; ganti dengan nilai acak yang unik."
+        )
+    if len(value) < _MIN_SECRET_LENGTH:
+        raise ValueError(f"{name} terlalu pendek; minimal {_MIN_SECRET_LENGTH} karakter.")
+    if len(set(value)) < _MIN_SECRET_UNIQUE_CHARS:
+        raise ValueError(
+            f"{name} tidak cukup acak; gunakan minimal {_MIN_SECRET_UNIQUE_CHARS} karakter unik."
+        )
+
+
 # --- Azure OpenAI (fallback, opsional; divalidasi saat dipakai) ---
 AZURE_OPENAI_API_KEY = os.getenv("AZURE_OPENAI_API_KEY")
 AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT")
@@ -85,6 +105,7 @@ MODELHUB_MODEL_NAME = os.getenv("MODELHUB_MODEL_NAME")
 # --- Search Provider ---
 # SEARXNG_BASE_URL opsional; wajib jika SEARCH_PROVIDER=searxng (divalidasi saat dipakai).
 SEARXNG_BASE_URL = os.getenv("SEARXNG_BASE_URL")
+SEARXNG_SECRET = os.getenv("SEARXNG_SECRET", "").strip()
 
 # --- MLflow GenAI Tracing ---
 # MLFLOW_TRACKING_URI dan kawan-kawannya hanya wajib jika tracing aktif.
@@ -155,13 +176,17 @@ if not API_ALLOWED_KEYS:
         "Variabel lingkungan wajib belum diisi di .env: API_ALLOWED_KEYS. "
         "Salin dari .env.example lalu sesuaikan nilainya."
     )
+for index, key in enumerate(API_ALLOWED_KEYS, start=1):
+    _validate_secret(f"API_ALLOWED_KEYS entri ke-{index}", key)
 if not UI_API_KEY:
     raise ValueError(
         "Variabel lingkungan wajib belum diisi di .env: UI_API_KEY. "
         "Salin dari .env.example lalu sesuaikan nilainya."
     )
+_validate_secret("UI_API_KEY", UI_API_KEY)
 # Key service Nginx -> API (ADR-0009); boleh sama dengan UI_API_KEY untuk deployment kecil.
 UI_TO_API_KEY = UI_TO_API_KEY or UI_API_KEY
+_validate_secret("UI_TO_API_KEY", UI_TO_API_KEY)
 if UI_API_KEY not in API_ALLOWED_KEYS or UI_TO_API_KEY not in API_ALLOWED_KEYS:
     raise ValueError(
         "UI_API_KEY dan UI_TO_API_KEY harus tercantum di API_ALLOWED_KEYS agar Nginx "
@@ -170,7 +195,10 @@ if UI_API_KEY not in API_ALLOWED_KEYS or UI_TO_API_KEY not in API_ALLOWED_KEYS:
 
 # --- LLM (provider utama ModelHub; Azure hanya fallback) ---
 # Keduanya opsional satu per satu, tetapi minimal satu provider harus lengkap.
+if AZURE_OPENAI_API_KEY:
+    _validate_secret("AZURE_OPENAI_API_KEY", AZURE_OPENAI_API_KEY)
 if MODELHUB_API_KEY:
+    _validate_secret("MODELHUB_API_KEY", MODELHUB_API_KEY)
     if not MODELHUB_BASE_URL or not MODELHUB_MODEL_NAME:
         raise ValueError(
             "MODELHUB_BASE_URL dan MODELHUB_MODEL_NAME wajib diisi jika MODELHUB_API_KEY digunakan."
@@ -191,6 +219,9 @@ if SEARCH_PROVIDER not in _SEARCH_PROVIDERS:
         f"SEARCH_PROVIDER harus salah satu dari {', '.join(_SEARCH_PROVIDERS)}, "
         f"ditemukan: {SEARCH_PROVIDER!r}."
     )
+
+if SEARXNG_SECRET:
+    _validate_secret("SEARXNG_SECRET", SEARXNG_SECRET)
 
 # --- LLM (parameter inferensi) ---
 LLM_TEMPERATURE = _env_float("LLM_TEMPERATURE")

@@ -136,10 +136,34 @@ def test_redirect_handler_uses_configured_limit(monkeypatch):
     assert handler.max_redirections == 3
 
 
+def test_open_robots_uses_safe_redirect_handler(monkeypatch):
+    captured = {}
+
+    class Opener:
+        def open(self, request, timeout):
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return MagicMock()
+
+    def fake_build_opener(handler):
+        captured["handler"] = handler
+        return Opener()
+
+    monkeypatch.setattr(robots.urllib.request, "build_opener", fake_build_opener)
+    request = urllib.request.Request("https://example.com/robots.txt")
+
+    response = robots._open_robots(request)
+
+    assert isinstance(captured["handler"], robots._SafeRedirectHandler)
+    assert captured["request"] is request
+    assert captured["timeout"] == robots.config.REQUEST_TIMEOUT
+    assert response is not None
+
+
 # --- Helper fixture ---
 @pytest.fixture
-def mock_urlopen():
-    """Fixture untuk mock urllib.request.urlopen dengan robots.txt content."""
+def mock_urlopen(monkeypatch):
+    """Fixture untuk mock `_open_robots` dengan robots.txt content."""
 
     def _mock(content: str):
         def side_effect(req, **kwargs):
@@ -150,8 +174,6 @@ def mock_urlopen():
             mock_resp.__exit__ = lambda s, *a: False
             return mock_resp
 
-        patcher = patch("policy.robots._open_robots", side_effect=side_effect)
-        patcher.start()
-        return patcher
+        monkeypatch.setattr("policy.robots._open_robots", side_effect)
 
     return _mock

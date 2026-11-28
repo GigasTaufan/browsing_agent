@@ -110,6 +110,7 @@ def test_internal_url_is_rejected_before_network(fetcher):
 def test_short_html_uses_browser_fallback(fetcher, monkeypatch):
     monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
     driver = Mock()
+    driver.current_url = "https://example.com/a"
     driver.find_element.return_value = SimpleNamespace(text="Artikel dari browser")
     monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
     monkeypatch.setattr(fetch.time, "sleep", lambda _: None)
@@ -180,6 +181,7 @@ def test_browser_access_and_cleanup_are_serialized(fetcher, monkeypatch):
         leave_browser()
 
     driver = Mock()
+    driver.current_url = "https://example.com/"
     driver.get.side_effect = get
     driver.find_element.side_effect = read_body
     driver.quit.side_effect = quit_browser
@@ -403,7 +405,88 @@ def test_browser_blocks_internal_hostnames(monkeypatch):
             if argument.startswith("--host-resolver-rules=")
         ]
         assert rules
-        assert "MAP api ~NOTFOUND" in rules[0]
-        assert "MAP redis ~NOTFOUND" in rules[0]
+        for host in ("api", "redis", "searxng", "nginx", "localhost", "host.docker.internal"):
+            assert f"MAP {host} ~NOTFOUND" in rules[0]
     finally:
         fetch._browser_instance = None
+
+
+def test_final_url_is_read_while_fetcher_lock_is_held(fetcher, monkeypatch):
+    class LockAwareFetcher:
+        max_retries = 1
+
+        def fetch(self, url):
+            return 200, "text/html", "<body>short</body>"
+
+        @property
+        def last_url(self):
+            assert fetch._fetcher_lock.locked(), "last_url must be read under _fetcher_lock"
+            return "https://final.example/page"
+
+    monkeypatch.setattr(fetch, "_get_http_fetcher", lambda: LockAwareFetcher())
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
+    driver = Mock()
+    driver.current_url = "https://final.example/page"
+    driver.find_element.return_value = SimpleNamespace(text="Browser article")
+    monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+
+    result = fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+    assert "Browser article" in result
+
+
+@pytest.mark.parametrize("current_url", [None, ""], ids=["none", "empty"])
+def test_browser_missing_current_url_is_not_stored(fetcher, monkeypatch, current_url):
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
+    fetcher.fetch.return_value = (200, "text/html", "<body>short</body>")
+    fetcher.last_url = "https://public.example/page"
+    driver = Mock()
+    driver.current_url = current_url
+    driver.find_element.return_value = SimpleNamespace(text="internal secret")
+    monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+
+    result = fetch.browse_tool.invoke({"url": "https://public.example/page"})
+
+    assert "tidak dapat diverifikasi" in result
+    assert get_run_state().evidence_store.items == []
+
+
+def test_http_client_disables_automatic_redirects():
+    fetcher = fetch.HttpFetcher()
+    try:
+        assert fetcher.client.follow_redirects is False
+    finally:
+        fetcher.client.close()
+
+
+def test_real_client_does_not_follow_redirect(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        if len(calls) == 1:
+            return httpx.Response(
+                302,
+                headers={"location": "https://private.example/"},
+                request=request,
+            )
+        return httpx.Response(200, text="followed", request=request)
+
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=False,
+    )
+    monkeypatch.setattr(
+        fetch,
+        "is_url_blocked",
+        lambda url: (True, "[Guardrail]: blocked") if "private.example" in url else (False, ""),
+    )
+
+    with pytest.raises(fetch.RedirectBlockedError, match="blocked"):
+        fetcher.fetch("https://public.example/")
+
+    assert len(calls) == 1

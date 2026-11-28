@@ -18,8 +18,9 @@ dapat melewati guardrail.
   guardrail yang sama; batas hop memakai `FETCH_MAX_REDIRECTS`.
 - **Selenium:** hanya membuka URL final hasil fetch HTTP yang sudah tervalidasi.
   URL dicek lagi sebelum navigasi dan `driver.current_url` dicek sebelum evidence
-  disimpan. Host internal (`api`, `redis`, `searxng`, `localhost`,
-  `host.docker.internal`) diblokir lewat `--host-resolver-rules`.
+  disimpan. Host internal (`api`, `redis`, `searxng`, `nginx`, `localhost`,
+  `host.docker.internal`) diblokir lewat `--host-resolver-rules`; ini mitigasi
+  best-effort sampai isolasi egress penuh di T1.6.
 - **Secret startup:** nilai placeholder, secret <32 karakter, atau <8 karakter
   unik ditolak oleh `config.py` tanpa mencetak nilainya.
 

@@ -55,7 +55,14 @@ def _get_browser() -> webdriver.Chrome:
         chrome_options.add_argument("--no-sandbox")
         chrome_options.add_argument("--disable-dev-shm-usage")
         chrome_options.add_argument(f"--user-agent={config.USER_AGENT}")
-        internal_hosts = ("api", "redis", "searxng", "localhost", "host.docker.internal")
+        internal_hosts = (
+            "api",
+            "redis",
+            "searxng",
+            "nginx",
+            "localhost",
+            "host.docker.internal",
+        )
         host_rules = ", ".join(f"MAP {host} ~NOTFOUND" for host in internal_hosts)
         chrome_options.add_argument(f"--host-resolver-rules={host_rules}")
 
@@ -236,6 +243,7 @@ def browse_tool(url: str) -> str:
         with _fetcher_lock:
             fetcher = _get_http_fetcher()
             status, content_type, html = fetcher.fetch(url)
+            fetched_url = fetcher.last_url
     except RedirectBlockedError as e:
         return str(e)
 
@@ -262,9 +270,7 @@ def browse_tool(url: str) -> str:
     # 7) Ekstraksi sekali; HTML tidak diparse ulang untuk deteksi JS-heavy.
     extracted = extract_page(html, url, status_code=status)
     if config.BROWSER_FALLBACK_ENABLED and _is_js_heavy(content_type, extracted.main_text):
-        final_url = getattr(fetcher, "last_url", None)
-        if not isinstance(final_url, str) or not final_url:
-            final_url = url
+        final_url = fetched_url if isinstance(fetched_url, str) and fetched_url else url
         blocked, reason = is_url_blocked(final_url)
         if blocked:
             return reason
@@ -278,10 +284,11 @@ def browse_tool(url: str) -> str:
                     EC.presence_of_element_located((By.TAG_NAME, "body"))
                 )
                 current_url = getattr(driver, "current_url", None)
-                if isinstance(current_url, str) and current_url:
-                    blocked, reason = is_url_blocked(current_url)
-                    if blocked:
-                        return reason
+                if not isinstance(current_url, str) or not current_url:
+                    return "[Guardrail]: URL akhir browser tidak dapat diverifikasi."
+                blocked, reason = is_url_blocked(current_url)
+                if blocked:
+                    return reason
                 body_text = body_element.text
                 cleaned = " ".join(body_text.split())
 

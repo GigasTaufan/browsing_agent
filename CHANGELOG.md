@@ -10,7 +10,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 
 - Startup menolak API/UI/provider/SearXNG secret yang placeholder, <32 karakter, atau <8 karakter unik.
 - HTTP dan robots.txt memvalidasi setiap hop redirect; Selenium hanya membuka URL final tervalidasi dan memeriksa `current_url` sebelum evidence disimpan.
-- Host internal Chrome diblokir lewat resolver rules.
+- Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) diblokir lewat resolver rules (best-effort sampai isolasi egress T1.6).
 
 ### Changed
 

@@ -517,7 +517,8 @@ stack ke jaringan tidak tepercaya sebelum M1 selesai.
 **Ditutup di M1-A:** SEC-02 (placeholder/secret lemah ditolak saat startup) dan
 redirect HTTP/robots (validasi per hop, final-URL browser preflight).
 
-**Ditutup di M1-B:** SEC-01 (egress proxy lokal + DNS pinning untuk HTTP(S)
-httpx/Chrome; residual kompromi renderer/kanal non-HTTP).
+**Ditutup di M1-B:** SEC-01 (egress proxy lokal + DNS pinning untuk HttpFetcher
+dan Chrome). Residual: kompromi renderer, kanal non-HTTP, dan proxy lokal tanpa
+autentikasi di `127.0.0.1`.
 
 SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

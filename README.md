@@ -227,7 +227,7 @@ Jangan gunakan kredensial provider nyata dalam pengujian. Tes unit API memakai a
 
 - Jaringan API tidak dipublikasikan langsung ke host; akses caller dilakukan lewat Nginx.
 - `/api/` meneruskan header `Authorization` caller apa adanya, sedangkan `/ui-api/` menggunakan `UI_TO_API_KEY` dari environment Nginx (ADR-0009).
-- Redirect HTTP/robots divalidasi per hop; httpx dan Chrome memakai egress proxy lokal yang me-resolve sekali, memvalidasi, dan connect ke IP publik yang di-pin; host privat/metadata ditolak sebelum koneksi (ADR-0011, ADR-0012). Residual: kompromi renderer atau kanal non-HTTP.
+- Redirect HTTP/robots divalidasi per hop; HttpFetcher (httpx) dan Chrome memakai egress proxy lokal yang me-resolve sekali, memvalidasi, dan connect ke IP publik yang di-pin; host privat/metadata ditolak sebelum koneksi (ADR-0011, ADR-0012). Residual: kompromi renderer, kanal non-HTTP, atau akses lokal ke proxy tanpa autentikasi.
 - Halaman UI merupakan halaman uji, bukan autentikasi pengguna. **Tidak ada autentikasi UI.** Semua pengakses dapat memakai API melalui `/ui-api/`; `UI_API_KEY` belum ditegakkan oleh Nginx dan tidak dikirim browser. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface. Batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). Temuan terbuka: `docs/PRD.md` §12.
 - Jangan mengekspos port HTTP `8080` ke jaringan yang tidak tepercaya. HTTPS intranet wajib disediakan oleh reverse proxy atau terminasi TLS di depan Nginx.
 - Trace MLflow `browsing_agent.request` menyimpan pertanyaan pengguna dan jawaban akhir mentah, serta metadata citation. Batasi akses dan retensi experiment sesuai kebijakan privasi data.

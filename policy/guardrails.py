@@ -61,8 +61,8 @@ def _resolve_answers(hostname: str, port: int) -> list[tuple]:
             answers.extend(
                 socket.getaddrinfo(hostname, port, family=family, proto=socket.IPPROTO_TCP)
             )
-        except OSError:
-            # Host A-only/AAAA-only: family ini tidak punya record, bukan alasan blokir.
+        except OSError, UnicodeError:
+            # Host A-only/AAAA-only atau nama tidak dapat di-encode: family ini gagal.
             continue
     return answers
 
@@ -77,7 +77,10 @@ def _resolves_to_private(hostname: str, port: int) -> bool:
 
 def _check_url_policy(url: str) -> tuple[str, int]:
     """Validasi skema/domain/path/host dan kembalikan hostname serta port."""
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        raise BlockedTarget("[Guardrail]: URL tidak valid.") from None
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
         raise BlockedTarget("[Guardrail]: Hanya URL http/https yang diizinkan.")

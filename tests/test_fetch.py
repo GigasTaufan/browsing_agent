@@ -418,6 +418,7 @@ def test_browser_blocks_internal_hostnames(monkeypatch):
         for host in ("api", "redis", "searxng", "nginx", "localhost", "host.docker.internal"):
             assert f"MAP {host} ~NOTFOUND" in rules[0]
         assert "--proxy-server=http://127.0.0.1:9" in options.arguments
+        assert "--proxy-bypass-list=<-loopback>" in options.arguments
         assert "--disable-quic" in options.arguments
     finally:
         fetch._browser_instance = None
@@ -537,3 +538,15 @@ def test_fetcher_cleanup_closes_egress_proxy(monkeypatch):
     fetch.fetcher_cleanup()
 
     assert calls == ["http", "browser", "proxy"]
+
+
+def test_get_http_fetcher_fails_closed_when_proxy_start_fails(monkeypatch):
+    monkeypatch.setattr(fetch, "_http_fetcher", None)
+    monkeypatch.setattr(fetch, "_egress_proxy", None)
+    monkeypatch.setattr(fetch, "EgressProxy", Mock(side_effect=OSError("bind failed")))
+
+    with pytest.raises(OSError, match="bind failed"):
+        fetch._get_http_fetcher()
+
+    assert fetch._http_fetcher is None
+    assert fetch._egress_proxy is None

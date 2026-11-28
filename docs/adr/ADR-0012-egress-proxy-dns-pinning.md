@@ -18,20 +18,24 @@ HTTP(S) tersebut tanpa menambah dependency.
   **sekali**, menolak bila tidak ada alamat atau ada alamat privat, lalu
   mengembalikan satu IP publik.
 - Proxy connect ke IP hasil validasi (DNS pinning); tidak me-resolve ulang.
-- `httpx` memakai proxy dengan `trust_env=False`; Chrome memakai `--proxy-server`,
-  `--proxy-bypass-list=<-loopback>`, dan `--disable-quic`.
+- `HttpFetcher` (klien httpx untuk fetch) memakai proxy dengan `trust_env=False`;
+  Chrome memakai `--proxy-server`, `--proxy-bypass-list=<-loopback>`, dan
+  `--disable-quic`.
 - Semua request/subresource/redirect browser lewat proxy; target privat/metadata
   ditolak sebelum koneksi.
 - Proxy dimulai lazy, gagal start berarti fetch gagal (fail-closed), dan ditutup
   oleh `fetcher_cleanup`.
-- Proxy hanya tunnel `CONNECT`; tidak ada inspeksi atau terminasi TLS.
+- HTTPS memakai `CONNECT` sebagai opaque tunnel; HTTP absolute-form diteruskan
+  tanpa terminasi TLS dan tanpa inspeksi konten. `Upgrade`/WebSocket plaintext
+  ditolak 501; `wss://` lewat `CONNECT` dan di-tunnel.
 
 ## Consequences
 
-- C-1 untuk jalur HTTP(S) `httpx` dan browser ditutup; DNS rebinding tidak dapat
-  mengganti target antara pengecekan dan connect.
+- C-1 untuk jalur HTTP(S) `HttpFetcher` dan browser ditutup; DNS rebinding tidak
+  dapat mengganti target antara pengecekan dan connect.
 - Residual: kompromi renderer, kanal non-HTTP (WebRTC/QUIC dimitigasi tetapi bukan
-  sandbox penuh), dan request `Upgrade`/WebSocket ditolak proxy. Proxy lokal tidak
-  memakai autentikasi dan berjalan di proses API; batasi akses host.
+  sandbox penuh), proxy lokal tanpa autentikasi di `127.0.0.1`, HTTP plaintext
+  diteruskan tanpa inspeksi, dan request `Upgrade`/WebSocket plaintext ditolak.
+  `wss://` lewat `CONNECT` dan di-tunnel.
 - Test: `tests/test_egress.py`, `tests/test_guardrails.py` (pinned resolver),
-  `tests/test_fetch.py` (httpx/Chrome memakai proxy).
+  `tests/test_fetch.py` (HttpFetcher/Chrome memakai proxy).

@@ -36,4 +36,8 @@ adalah intranet satu host. Verifikasi memakai `fetch` yang sama lintas HTTP dan 
 
 Redirect HTTP dan robots.txt kini divalidasi per hop (ADR-0011). Selenium hanya
 membuka URL final yang sudah tervalidasi dan memeriksa `driver.current_url`
-sebelum evidence disimpan; isolasi penuh browser/DNS pinning tetap T1.6.
+sebelum evidence disimpan; ADR-0012 menambahkan egress proxy dan DNS pinning.
+
+Untuk `HttpFetcher` dan browser, DNS kini di-resolve sekali dan koneksi di-pin ke
+IP publik (ADR-0012). Pernyataan "resolver sistem" di atas berlaku untuk
+robots.txt dan bukan jalur konten.

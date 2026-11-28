@@ -206,3 +206,40 @@ def test_resolve_url_target_rejects_blocked_domain(monkeypatch):
 
     with pytest.raises(BlockedTarget, match="tidak diizinkan"):
         resolve_url_target("https://ibank.bca.co.id/")
+
+
+_PUBLIC_ANSWER = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+_PRIVATE_ANSWER = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", 443))
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [_PUBLIC_ANSWER, _PRIVATE_ANSWER],
+        [_PRIVATE_ANSWER, _PUBLIC_ANSWER],
+    ],
+    ids=["public-first", "private-first"],
+)
+def test_resolve_url_target_rejects_mixed_answers(monkeypatch, answers):
+    monkeypatch.setattr("policy.guardrails._resolve_answers", lambda host, port: answers)
+
+    with pytest.raises(BlockedTarget, match="internal/privat"):
+        resolve_url_target("https://example.com/")
+
+
+def test_malformed_ipv6_url_fails_closed():
+    blocked, reason = is_url_blocked("https://[::1/")
+
+    assert blocked is True
+    assert "tidak valid" in reason
+
+
+def test_dns_unicode_error_fails_closed(monkeypatch):
+    def raise_unicode(*args, **kwargs):
+        raise UnicodeEncodeError("idna", "x", 0, 1, "bad")
+
+    monkeypatch.setattr("policy.guardrails.socket.getaddrinfo", raise_unicode)
+
+    blocked, _ = is_url_blocked("https://example.com/")
+
+    assert blocked is True

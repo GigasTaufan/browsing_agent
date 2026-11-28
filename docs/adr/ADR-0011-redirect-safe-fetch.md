@@ -37,6 +37,7 @@ dapat melewati guardrail.
 
 ## Amendment 2026-11-28 (slice B)
 
-Slice B (ADR-0012) menutup residual HTTP(S) browser/httpx dengan egress proxy
+Slice B (ADR-0012) menutup residual HTTP(S) browser/HttpFetcher dengan egress proxy
 lokal dan DNS pinning. Validasi redirect pada ADR ini tetap berlaku sebagai
-lapisan kedua.
+lapisan kedua; pernyataan residual di Consequences berlaku untuk kanal non-HTTP
+atau kompromi renderer.

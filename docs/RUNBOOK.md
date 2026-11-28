@@ -109,7 +109,7 @@ Aksi: pastikan image api di-build dari Dockerfile terbaru (chromium + chromedriv
 pre-installed). Fallback browser hanya untuk halaman JS-heavy — mayoritas fetch via HTTP.
 
 ### Egress proxy gagal
-Gejala: fetch gagal atau API membalas 500; tidak ada request keluar.
+Gejala: fetch/browser gagal atau API membalas 500; LLM/SearXNG/MLflow tetap berjalan.
 Aksi: proxy egress start lazy di `127.0.0.1` dan gagal start berarti fail-closed.
 Cek log container, pastikan port lokal tidak diblokir, lalu restart `api`.
 Jangan menonaktifkan proxy; DNS pinning bergantung padanya (ADR-0012).

@@ -27,3 +27,11 @@ mati, sehingga health check port publish menganggap Nginx sehat padahal UI/API t
 - Rotasi key terpisah per peran; staging tidak bisa memakai `UI_API_KEY` yang sama tanpa
   sadar — key berbeda per instance.
 - `.env` lama tanpa `UI_TO_API_KEY` gagal-fast di `config.py` (pesan menyebut variabelnya).
+
+## Amendment 2026-11-28
+
+Implementasi saat ini tidak menegakkan `UI_API_KEY` di Nginx: browser tidak
+mengirimnya dan template hanya memakai `UI_TO_API_KEY`. `UI_API_KEY` hanya
+divalidasi saat startup; selama tercantum di `API_ALLOWED_KEYS`, key itu masih
+berlaku sebagai bearer untuk `/api/`. Rotasi `UI_API_KEY` tidak mengubah akses UI.
+Keputusan untuk menegakkan atau menghapusnya dicatat di `docs/GOVERNANCE.md` §5 #3.

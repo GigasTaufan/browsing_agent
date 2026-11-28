@@ -464,10 +464,12 @@ variabel Compose (`RATE_LIMIT_REDIS_URL`, `SEARXNG_BASE_URL`,
 
 Acceptance criteria rilis 2.0.0 (quality gate CI pada commit rilis):
 
-> Catatan audit 2026-11-28: `ruff`, `ruff format --check`, dan `mypy` lulus;
-> 183 test offline lulus dan 13 test evaluasi di-skip karena group `eval` tidak
-> terpasang. Test Docker/Compose dan pengukuran coverage tidak dijalankan pada
-> audit; coverage ≥83% tetap merupakan gate CI.
+> Catatan audit 2026-11-28: `ruff`, `ruff format --check`, dan `mypy` lulus.
+> Perintah: `pytest tests/ -q -p no:cacheprovider --ignore=tests/integration/test_nginx_config.py --ignore=tests/test_compose.py`
+> → 183 lulus, 13 di-skip (group `eval` tidak terpasang). Empat test kontrak
+> Nginx non-Docker lulus terpisah; test Docker/Compose dan pengukuran coverage
+> tidak dijalankan pada audit. Coverage ≥83% adalah gate CI dan belum
+> diverifikasi untuk commit rilis pada audit ini.
 
 - [x] Agen dapat menjawab pertanyaan informasi umum menggunakan search + browsing.
 - [x] Setiap jawaban yang dirilis memiliki citation valid; tanpa bukti, agen menolak menjawab tanpa citation.
@@ -477,7 +479,8 @@ Acceptance criteria rilis 2.0.0 (quality gate CI pada commit rilis):
 - [x] Browser di-reuse atau hanya digunakan sebagai fallback.
 - [x] Tidak ada stealth, proxy rotation, CAPTCHA bypass, atau paywall bypass.
 - [x] CLI mendukung mode argumen dan mode interaktif.
-- [x] Quality gate hijau: `ruff`, `mypy`, `pytest`; coverage ≥83%.
+- [x] Quality gate CI terpasang: `ruff`, `mypy`, `pytest`, dan coverage ≥83% di workflow.
+- [ ] Verifikasi coverage ≥83% untuk commit rilis `81467f3` (tidak dijalankan pada audit M0).
 - [x] Parameter runtime terpusat di `config.py`/`.env`; parameter evaluasi di `evals/schema.py`/`EVAL_*`.
 
 ---

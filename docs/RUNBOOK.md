@@ -47,8 +47,11 @@ Wajib di `.env` (gitignored): `MODELHUB_API_KEY` (atau kredensial Azure), `API_A
 `UI_API_KEY`, `UI_TO_API_KEY`. `config.py` memvalidasi semuanya saat startup (fail-fast);
 kedua key UI harus tercantum di `API_ALLOWED_KEYS`. Variabel operasional lain juga wajib — lihat `.env.example`.
 
-Rotasi `UI_API_KEY` (browser) dan/atau `UI_TO_API_KEY` (service Nginx→API): ganti nilai di `.env`
+Rotasi `UI_TO_API_KEY` (service Nginx→API) mengubah akses UI: ganti nilai di `.env`
 → `docker compose up -d --force-recreate nginx api`.
+`UI_API_KEY` bersifat registrasi/legacy: browser tidak mengirimnya dan template Nginx
+tidak memakainya, sehingga rotasi key itu tidak mengubah akses UI. Selama tercantum di
+`API_ALLOWED_KEYS`, key tersebut masih berlaku sebagai bearer untuk `/api/`.
 Tidak perlu redeploy frontend (key tidak pernah ada di aset statis).
 
 ## 4. Observability

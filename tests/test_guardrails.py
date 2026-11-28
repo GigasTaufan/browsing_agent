@@ -4,7 +4,12 @@ import socket
 
 import pytest
 
-from policy.guardrails import is_query_blocked, is_url_blocked
+from policy.guardrails import (
+    BlockedTarget,
+    is_query_blocked,
+    is_url_blocked,
+    resolve_url_target,
+)
 
 
 def test_automation_keyword_blocks():
@@ -163,3 +168,41 @@ def test_public_url_allowed(monkeypatch):
     blocked, _ = is_url_blocked("https://example.com/article")
 
     assert blocked is False
+
+
+def test_resolve_url_target_returns_pinned_public_ip(monkeypatch):
+    monkeypatch.setattr(
+        "policy.guardrails._resolve_answers",
+        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
+    )
+
+    hostname, port, ip = resolve_url_target("https://example.com/article")
+
+    assert (hostname, port, ip) == ("example.com", 443, "93.184.216.34")
+
+
+def test_resolve_url_target_rejects_private_address(monkeypatch):
+    monkeypatch.setattr(
+        "policy.guardrails._resolve_answers",
+        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", port))],
+    )
+
+    with pytest.raises(BlockedTarget, match="internal/privat"):
+        resolve_url_target("https://example.com/")
+
+
+def test_resolve_url_target_rejects_unresolvable_host(monkeypatch):
+    monkeypatch.setattr("policy.guardrails._resolve_answers", lambda host, port: [])
+
+    with pytest.raises(BlockedTarget, match="internal/privat"):
+        resolve_url_target("https://example.com/")
+
+
+def test_resolve_url_target_rejects_blocked_domain(monkeypatch):
+    monkeypatch.setattr(
+        "policy.guardrails._resolve_answers",
+        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
+    )
+
+    with pytest.raises(BlockedTarget, match="tidak diizinkan"):
+        resolve_url_target("https://ibank.bca.co.id/")

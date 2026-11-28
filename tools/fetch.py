@@ -27,6 +27,7 @@ from agent.planner import (
     get_run_state,
     is_domain_blocked_for_run,
 )
+from policy.egress import EgressProxy
 from policy.guardrails import is_url_blocked
 from policy.rate_limit import DomainRateLimiter
 from policy.robots import is_url_allowed
@@ -55,6 +56,9 @@ def _get_browser() -> webdriver.Chrome:
         chrome_options.add_argument("--no-sandbox")
         chrome_options.add_argument("--disable-dev-shm-usage")
         chrome_options.add_argument(f"--user-agent={config.USER_AGENT}")
+        chrome_options.add_argument(f"--proxy-server={_get_egress_proxy().url}")
+        chrome_options.add_argument("--proxy-bypass-list=<-loopback>")
+        chrome_options.add_argument("--disable-quic")
         internal_hosts = (
             "api",
             "redis",
@@ -89,11 +93,14 @@ def close_browser() -> None:
 class HttpFetcher:
     """Fetcher berbasis HTTP dengan timeout, retry, dan exponential backoff."""
 
-    def __init__(self):
+    def __init__(self, proxy_url: str | None = None):
+        self.proxy_url = proxy_url
         self.client = httpx.Client(
             headers={"User-Agent": config.USER_AGENT},
             timeout=config.REQUEST_TIMEOUT,
             follow_redirects=False,
+            proxy=proxy_url,
+            trust_env=proxy_url is None,
         )
         self.max_retries = config.FETCH_MAX_RETRIES
         self.max_redirects = config.FETCH_MAX_REDIRECTS
@@ -159,12 +166,33 @@ class HttpFetcher:
 _http_fetcher: HttpFetcher | None = None
 _fetcher_lock = threading.Lock()
 
+_egress_proxy: EgressProxy | None = None
+_egress_proxy_lock = threading.Lock()
+
+
+def _get_egress_proxy() -> EgressProxy:
+    """Mulai proxy egress lokal sekali; kegagalan startup bersifat fatal untuk fetch."""
+    global _egress_proxy
+    with _egress_proxy_lock:
+        if _egress_proxy is None:
+            _egress_proxy = EgressProxy()
+        return _egress_proxy
+
+
+def close_egress_proxy() -> None:
+    """Hentikan proxy egress jika sudah berjalan."""
+    global _egress_proxy
+    with _egress_proxy_lock:
+        if _egress_proxy is not None:
+            _egress_proxy.close()
+            _egress_proxy = None
+
 
 def _get_http_fetcher() -> HttpFetcher:
-    """Mengembalikan singleton HttpFetcher."""
+    """Mengembalikan singleton HttpFetcher yang memakai proxy egress."""
     global _http_fetcher
     if _http_fetcher is None:
-        _http_fetcher = HttpFetcher()
+        _http_fetcher = HttpFetcher(proxy_url=_get_egress_proxy().url)
     return _http_fetcher
 
 
@@ -338,3 +366,4 @@ def fetcher_cleanup() -> None:
     """Panggil ini saat program exit untuk menutup semua session."""
     close_http_fetcher()
     close_browser()
+    close_egress_proxy()

@@ -220,6 +220,11 @@ def test_browser_uses_preinstalled_chromedriver_without_download(monkeypatch):
     monkeypatch.setattr(config, "CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
     monkeypatch.setattr(config, "CHROME_BIN", "/usr/bin/chromium")
     monkeypatch.setattr(fetch, "_browser_instance", None)
+    monkeypatch.setattr(
+        fetch,
+        "_get_egress_proxy",
+        lambda: SimpleNamespace(url="http://127.0.0.1:9"),
+    )
     driver = Mock()
     service = Mock()
     service_factory = Mock(return_value=service)
@@ -391,6 +396,11 @@ def test_browser_blocks_internal_hostnames(monkeypatch):
     monkeypatch.setattr(config, "CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
     monkeypatch.setattr(config, "CHROME_BIN", "/usr/bin/chromium")
     monkeypatch.setattr(fetch, "_browser_instance", None)
+    monkeypatch.setattr(
+        fetch,
+        "_get_egress_proxy",
+        lambda: SimpleNamespace(url="http://127.0.0.1:9"),
+    )
     driver = Mock()
     chrome_factory = Mock(return_value=driver)
     monkeypatch.setattr(fetch, "Service", Mock())
@@ -407,6 +417,8 @@ def test_browser_blocks_internal_hostnames(monkeypatch):
         assert rules
         for host in ("api", "redis", "searxng", "nginx", "localhost", "host.docker.internal"):
             assert f"MAP {host} ~NOTFOUND" in rules[0]
+        assert "--proxy-server=http://127.0.0.1:9" in options.arguments
+        assert "--disable-quic" in options.arguments
     finally:
         fetch._browser_instance = None
 
@@ -490,3 +502,38 @@ def test_real_client_does_not_follow_redirect(monkeypatch):
         fetcher.fetch("https://public.example/")
 
     assert len(calls) == 1
+
+
+def test_http_fetcher_exposes_proxy_url():
+    fetcher = fetch.HttpFetcher(proxy_url="http://127.0.0.1:9")
+    try:
+        assert fetcher.proxy_url == "http://127.0.0.1:9"
+    finally:
+        fetcher.client.close()
+
+
+def test_http_fetcher_singleton_uses_egress_proxy(monkeypatch):
+    monkeypatch.setattr(
+        fetch,
+        "_get_egress_proxy",
+        lambda: SimpleNamespace(url="http://127.0.0.1:9"),
+    )
+    monkeypatch.setattr(fetch, "_http_fetcher", None)
+
+    fetcher = fetch._get_http_fetcher()
+    try:
+        assert fetcher.proxy_url == "http://127.0.0.1:9"
+    finally:
+        fetcher.close()
+        fetch._http_fetcher = None
+
+
+def test_fetcher_cleanup_closes_egress_proxy(monkeypatch):
+    calls = []
+    monkeypatch.setattr(fetch, "close_http_fetcher", lambda: calls.append("http"))
+    monkeypatch.setattr(fetch, "close_browser", lambda: calls.append("browser"))
+    monkeypatch.setattr(fetch, "close_egress_proxy", lambda: calls.append("proxy"))
+
+    fetch.fetcher_cleanup()
+
+    assert calls == ["http", "browser", "proxy"]

@@ -108,6 +108,12 @@ Gejala: fallback browser gagal; `[Browser Fetcher]` error.
 Aksi: pastikan image api di-build dari Dockerfile terbaru (chromium + chromedriver
 pre-installed). Fallback browser hanya untuk halaman JS-heavy — mayoritas fetch via HTTP.
 
+### Egress proxy gagal
+Gejala: fetch gagal atau API membalas 500; tidak ada request keluar.
+Aksi: proxy egress start lazy di `127.0.0.1` dan gagal start berarti fail-closed.
+Cek log container, pastikan port lokal tidak diblokir, lalu restart `api`.
+Jangan menonaktifkan proxy; DNS pinning bergantung padanya (ADR-0012).
+
 ### robots.txt error
 Dikendalikan `ROBOTS_FAIL_OPEN` (ADR-0004): `true` (default) = izinkan saat robots.txt
 gagal di-fetch (non-404); `false` = tolak. 404 selalu diizinkan (RFC 9309).

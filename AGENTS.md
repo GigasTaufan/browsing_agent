@@ -53,6 +53,7 @@ browsing_agent/
 │   └── extract.py               # Ekstraksi konten trafilatura/BS4, Pydantic models
 ├── policy/
 │   ├── guardrails.py            # Blokir query & URL (keyword/domain filter)
+│   ├── egress.py                # Proxy egress lokal HTTP/HTTPS + DNS pinning
 │   ├── robots.py                # robots.txt checker (TTL cache, ROBOTS_FAIL_OPEN, 404=allow)
 │   ├── rate_limit.py            # Rate limit per domain outbound (time.sleep)
 │   └── inbound_rate_limit.py    # Rate limit per API key via Redis (fail-closed)
@@ -64,7 +65,7 @@ browsing_agent/
 ├── searxng/settings.yml         # Konfigurasi SearXNG (JSON format)
 ├── tests/                       # pytest (unit + integration nginx)
 ├── docs/
-│   ├── adr/                     # ADR-0001..0010 (state, fetch, nginx, robots, rate limit, SSRF, observability)
+│   ├── adr/                     # ADR-0001..0012 (state, fetch, nginx, robots, rate limit, SSRF, observability, egress)
 │   ├── PRD.md
 │   ├── plan_upgrade.md          # Roadmap ADLC
 │   └── RUNBOOK.md               # Operasional stack
@@ -125,7 +126,7 @@ uv run python -m pytest tests/
 - **Tool call limiting**: Per-run state ContextVar, di-reset tiap query (ADR-0001).
 - **robots.txt**: Dicek sebelum fetch; kebijakan fail-open/closed via `ROBOTS_FAIL_OPEN` (ADR-0004).
 - **Rate limiting**: Outbound per-domain delay; inbound per-API-key via Redis, fail-closed 503 (ADR-0006).
-- **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008, redirect divalidasi per hop — ADR-0011) + panjang pertanyaan (`MAX_QUESTION_LENGTH`).
+- **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008, redirect divalidasi per hop — ADR-0011, egress proxy/DNS pinning — ADR-0012) + panjang pertanyaan (`MAX_QUESTION_LENGTH`).
 - **Privasi trace**: span `browsing_agent.request` menyimpan pertanyaan dan jawaban akhir mentah di MLflow; batasi akses dan retensi sesuai kebijakan data.
 - **Safe crawling policy**: Tidak ada proxy rotation, fingerprint spoofing, CAPTCHA/paywall bypass. Dilarang keras.
 - **Browser isolation**: Selenium headless via `ChromeDriverManager`.
@@ -154,6 +155,8 @@ Keputusan arsitektur signifikan didokumentasi di `docs/adr/`:
 - ADR-0008 — blokir URL internal/privat (SSRF)
 - ADR-0009 — kredensial Nginx terpisah & `/healthz/ready`
 - ADR-0010 — observability minimal (`/metrics`, event `api.request`)
+- ADR-0011 — validasi redirect HTTP/robots dan URL final browser
+- ADR-0012 — egress proxy lokal dengan DNS pinning
 
 # Release Process
 

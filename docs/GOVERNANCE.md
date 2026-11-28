@@ -83,7 +83,7 @@ Catatan:
 | 1 | Penunjukan operator, pemilik data, dan security reviewer | Pemilik produk | Sebelum M1 |
 | 2 | Terminasi TLS dan batas jaringan ingress | Operator | M1 |
 | 3 | Apakah `UI_API_KEY` ditegakkan atau dihapus | Pemilik produk + security | M1 |
-| 4 | Apakah container API boleh mencapai cloud metadata/host gateway | Security | M1 |
+| 4 | Apakah container API boleh mencapai cloud metadata/host gateway | Security | Dimitigasi ADR-0012 untuk HTTP(S) fetch/browser; proses lain di container tetap |
 | 5 | Persetujuan target SLO dan retensi 30 hari | Pemilik produk/privasi | M2 |
 | 6 | Kebijakan akses dan retensi MLflow | Operator MLflow | M2 |
 

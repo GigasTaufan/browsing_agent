@@ -34,3 +34,9 @@ dapat melewati guardrail.
   dirotasi.
 - Test regresi: `tests/test_fetch.py`, `tests/test_robots.py`,
   `tests/test_config.py`.
+
+## Amendment 2026-11-28 (slice B)
+
+Slice B (ADR-0012) menutup residual HTTP(S) browser/httpx dengan egress proxy
+lokal dan DNS pinning. Validasi redirect pada ADR ini tetap berlaku sebagai
+lapisan kedua.

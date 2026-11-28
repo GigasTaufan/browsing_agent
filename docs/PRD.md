@@ -1,8 +1,8 @@
 # Product Requirements Document (PRD) — Browsing Agent
 
-**Versi**: 1.2
+**Versi**: 2.0.0
 **Tanggal**: 2026-11-28
-**Status**: Implementasi saat ini (v1.2)
+**Status**: Implementasi saat ini (v2.0.0)
 **Bahasa**: Indonesia
 
 ---
@@ -29,9 +29,9 @@ Membangun agen browsing web yang aman, modular, dan legal-compliant untuk menjaw
 
 ---
 
-## 2. Current State (v1.2)
+## 2. Current State (v2.0.0)
 
-Aplikasi saat ini telah berkembang dari MVP menjadi **v1.2** dengan arsitektur modular. Semua keterbatasan MVP telah diatasi.
+Aplikasi saat ini adalah **v2.0.0** dengan arsitektur modular. Seluruh fase upgrade MVP telah selesai. Temuan audit pasca-rilis yang masih terbuka dicatat di §12; status "selesai" tidak berarti bebas risiko.
 
 | Aspek | Deskripsi |
 |-------|-----------|
@@ -54,9 +54,9 @@ Aplikasi saat ini telah berkembang dari MVP menjadi **v1.2** dengan arsitektur m
 
 ---
 
-## 3. Target State (v1.2)
+## 3. Target State (v2.0.0)
 
-Hasil akhir setelah 11 fase upgrade:
+Hasil akhir setelah 11 fase upgrade dan rilis 2.0.0:
 
 ### 3.1 Arsitektur Modular
 ```
@@ -407,10 +407,10 @@ Proyek dikerjakan dalam **11 fase** sesuai roadmap.
 ### US-3: Developer Maintainer
 > Sebagai developer, saya ingin menambahkan search provider baru tanpa mengubah kode inti, agar integrasi lebih mudah.
 
-**Skenario**:
-1. Developer membuat class baru yang mengimplementasikan interface `SearchProvider`.
-2. Daftarkan di `config.py`.
-3. Agen otomatis menggunakan provider baru tanpa ubah `planner.py`.
+**Skenario saat ini**:
+1. Developer menambahkan fungsi provider di `tools/search.py` dan mendaftarkannya pada peta provider.
+2. `SEARCH_PROVIDER` divalidasi oleh `config.py`.
+3. Penambahan provider masih menyentuh kode inti sampai registry provider (ADLC M4) selesai; `planner.py` tidak berubah.
 
 ---
 
@@ -460,9 +460,14 @@ variabel Compose (`RATE_LIMIT_REDIS_URL`, `SEARXNG_BASE_URL`,
 
 ---
 
-## 10. Acceptance Criteria (Keseluruhan)
+## 10. Acceptance Criteria Rilis 2.0.0
 
-Aplikasi telah memenuhi semua acceptance criteria:
+Acceptance criteria rilis 2.0.0 (quality gate CI pada commit rilis):
+
+> Catatan audit 2026-11-28: `ruff`, `ruff format --check`, dan `mypy` lulus;
+> 183 test offline lulus dan 13 test evaluasi di-skip karena group `eval` tidak
+> terpasang. Test Docker/Compose dan pengukuran coverage tidak dijalankan pada
+> audit; coverage ≥83% tetap merupakan gate CI.
 
 - [x] Agen dapat menjawab pertanyaan informasi umum menggunakan search + browsing.
 - [x] Setiap jawaban yang dirilis memiliki citation valid; tanpa bukti, agen menolak menjawab tanpa citation.
@@ -492,3 +497,20 @@ Aplikasi telah memenuhi semua acceptance criteria:
 - Tidak boleh melakukan personal data harvesting.
 - Tidak boleh mengotomatisasi login.
 - Semua kode harus menggunakan Bahasa Indonesia untuk komentar/docstring/UI.
+
+---
+
+## 12. Known Issues (Audit 2026-11-28)
+
+Temuan berikut masih terbuka dan dilacak pada roadmap ADLC M1–M2. Jangan mengekspos
+stack ke jaringan tidak tepercaya sebelum M1 selesai.
+
+| ID | Severity | Isu | Target |
+|---|---|---|---|
+| SEC-01 | Critical | SSRF dapat melewati guardrail lewat redirect HTTP, navigasi JavaScript Selenium, dan redirect robots.txt | M1 |
+| SEC-02 | High | Nilai placeholder `.env.example` diterima sebagai kredensial nyata | M1 |
+| SEC-03 | High | `/ui-api/` tidak diautentikasi di Nginx; `UI_API_KEY` tidak ditegakkan; kuota UI dibagi | M1 |
+| REL-01 | High | Budget retry fetch + LLM dapat melebihi timeout proxy 60 detik | M2 |
+| REL-03 | High | `driver.get` tidak memiliki page-load timeout | M2 |
+
+SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

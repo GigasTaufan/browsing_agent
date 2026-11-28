@@ -123,7 +123,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | Variabel | Default | Keterangan |
 |----------|---------|------------|
 | `API_ALLOWED_KEYS` | `replace-with-caller-key,replace-with-ui-key,replace-with-ui-to-api-key` | Caller key yang diterima; `UI_API_KEY` dan `UI_TO_API_KEY` wajib termasuk |
-| `UI_API_KEY` | `replace-with-ui-key` | Key browser → Nginx; disuntik Nginx, bukan disimpan frontend |
+| `UI_API_KEY` | `replace-with-ui-key` | Kredensial konfigurasi yang wajib terdaftar; **saat ini tidak dikirim browser dan tidak dipakai template Nginx**. Akses UI dibatasi jaringan. |
 | `UI_TO_API_KEY` | `replace-with-ui-to-api-key` | Key service Nginx → API |
 | `MODELHUB_API_KEY` | — (wajib untuk provider utama) | Jika diisi, aplikasi memakai ModelHub sebagai LLM utama |
 | `MODELHUB_BASE_URL` | `https://modelhub.example/v1` | Endpoint OpenAI-compatible ModelHub (dummy di template) |
@@ -207,7 +207,7 @@ docker compose ps
 docker compose down
 ```
 
-Buka halaman uji pada <http://localhost:8080/>. Form UI mengirim permintaan ke `/ui-api/v1/ask`; key UI diberikan Nginx ke API dan tidak ditanamkan di HTML/JavaScript. Siapa pun yang dapat mengakses halaman uji dapat memakai key UI melalui halaman tersebut, sehingga batasi akses jaringan ke UI. Jangan publikasikan port ini ke internet. Nginx pada konfigurasi ini hanya HTTP; sediakan HTTPS pada reverse proxy/terminasi TLS yang tepercaya untuk trafik intranet, dan batasi akses ke jaringan yang memang diizinkan.
+Buka halaman uji pada <http://localhost:8080/>. Form UI mengirim permintaan ke `/ui-api/v1/ask`; Nginx menyuntik `UI_TO_API_KEY` ke API dan key tidak ditanamkan di HTML/JavaScript. Browser tidak mengirim `UI_API_KEY`; template Nginx juga tidak memakainya, sehingga pembatasan jaringan adalah kontrol akses UI saat ini. Siapa pun yang dapat mengakses halaman uji dapat memakai API melalui halaman tersebut; batasi akses jaringan ke UI. Jangan publikasikan port ini ke internet. Nginx pada konfigurasi ini hanya HTTP; sediakan HTTPS pada reverse proxy/terminasi TLS yang tepercaya untuk trafik intranet, dan batasi akses ke jaringan yang memang diizinkan.
 
 Caller API mengirim bearer key sendiri melalui endpoint Nginx `/api/v1/ask`:
 
@@ -226,7 +226,7 @@ Jangan gunakan kredensial provider nyata dalam pengujian. Tes unit API memakai a
 
 - Jaringan API tidak dipublikasikan langsung ke host; akses caller dilakukan lewat Nginx.
 - `/api/` meneruskan header `Authorization` caller apa adanya, sedangkan `/ui-api/` menggunakan `UI_TO_API_KEY` dari environment Nginx (ADR-0009).
-- Halaman UI merupakan halaman uji, bukan autentikasi pengguna. Semua pengakses dapat memakai akses API yang diberikan key UI.
+- Halaman UI merupakan halaman uji, bukan autentikasi pengguna. Semua pengakses dapat memakai API melalui `/ui-api/`; `UI_API_KEY` belum ditegakkan oleh Nginx dan tidak dikirim browser. Pembatasan jaringan adalah kontrol utama saat ini.
 - Jangan mengekspos port HTTP `8080` ke jaringan yang tidak tepercaya. HTTPS intranet wajib disediakan oleh reverse proxy atau terminasi TLS di depan Nginx.
 - Trace MLflow `browsing_agent.request` menyimpan pertanyaan pengguna dan jawaban akhir mentah, serta metadata citation. Batasi akses dan retensi experiment sesuai kebijakan privasi data.
 
@@ -241,7 +241,7 @@ Jangan gunakan kredensial provider nyata dalam pengujian. Tes unit API memakai a
 
 | Komponen | Library |
 |----------|---------|
-| LLM | `langchain` 1.3+, `langchain-openai` |
+| LLM | `langchain` >=1.0.0, `langchain-openai` (versi terkunci di `uv.lock`) |
 | Search | `ddgs` (DuckDuckGo) / SearXNG JSON |
 | HTTP Fetch | `httpx` |
 | Browser Fallback | `selenium` + `webdriver-manager` |

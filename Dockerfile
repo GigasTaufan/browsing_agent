@@ -14,7 +14,7 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y chromium chromium-driver \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir uv
+RUN pip install --no-cache-dir "uv==0.13.10"
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project

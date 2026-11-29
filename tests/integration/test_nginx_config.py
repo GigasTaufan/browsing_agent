@@ -101,10 +101,13 @@ import json
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ("/healthz", "/readyz"):
+        if self.path == "/readyz":
+            body = b'{"status":"ready"}'
+        elif self.path == "/healthz":
+            body = b"ok"
+        else:
             self.send_error(404)
             return
-        body = b"ok"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -213,6 +216,11 @@ HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
 
         frontend_response = docker("exec", nginx_name, "wget", "-qO-", "http://127.0.0.1/")
         assert "Temukan jawaban yang berlandaskan sumber" in frontend_response.stdout
+
+        ready_response = docker(
+            "exec", nginx_name, "wget", "-qO-", "http://127.0.0.1/healthz/ready"
+        )
+        assert ready_response.stdout == '{"status":"ready"}'
 
         result = docker(
             "exec",

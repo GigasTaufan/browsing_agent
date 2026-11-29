@@ -604,6 +604,17 @@ def test_browser_fallback_sets_page_and_script_timeouts(fetcher, monkeypatch):
     driver.set_script_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)
 
 
+def test_browse_tool_waits_once_for_page_when_robots_cached(fetcher, monkeypatch):
+    limiter = Mock()
+    monkeypatch.setattr(fetch, "_rate_limiter", limiter)
+    monkeypatch.setattr(fetch, "is_url_allowed", Mock(return_value=True))
+
+    result = fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+    assert "Artikel uji" in result
+    limiter.wait_if_needed.assert_called_once_with("https://example.com/a")
+
+
 def test_browser_timeout_while_waiting_for_lock(fetcher, monkeypatch):
     monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
     fetcher.fetch.return_value = (200, "text/html", "<body>short</body>")

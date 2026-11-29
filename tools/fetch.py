@@ -278,15 +278,14 @@ def browse_tool(url: str) -> str:
                 f"(maksimum {config.MAX_URLS_PER_QUERY} URL unik)."
             )
 
-    # 3) Robots.txt check
+    # 3) Robots.txt check (cache miss memakai limiter; cache hit tidak)
     remaining = state.remaining_seconds() if state is not None else None
-    first_request = url not in state.urls_fetched if state is not None else True
-    if first_request:
-        _rate_limiter.wait_if_needed(url)
     if not is_url_allowed(url, timeout=remaining, rate_limiter=_rate_limiter):
         return f"[Robots Policy]: URL '{url}' tidak diizinkan oleh robots.txt."
+    if state is not None:
+        state.check_deadline()
 
-    # 4) Rate limit
+    # 4) Rate limit for the page request (robots request sudah dihitung sendiri)
     _rate_limiter.wait_if_needed(url)
 
     # Percobaan gagal tetap memakai kuota; retry/fallback URL yang sama tidak.

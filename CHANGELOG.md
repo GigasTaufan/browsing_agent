@@ -6,6 +6,8 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-11-29
+
 ### Security
 
 - Startup menolak API/UI/provider/SearXNG secret yang placeholder, <32 karakter, atau <8 karakter unik.

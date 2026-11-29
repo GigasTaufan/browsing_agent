@@ -11,7 +11,7 @@ dengan aman.
 
 ## Decision
 
-State per-run disimpan dalam `ContextVar` (`agent/planner.py`), di-set via context
+State per-run disimpan dalam `ContextVar` (`run_context.py`), di-set via context
 manager `AgentRunState()` yang dibuka per pemanggilan `run_agent`. Semua tool
 membaca state dari ContextVar, bukan dari variabel modul. Tidak ada global counter.
 

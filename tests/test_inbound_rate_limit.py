@@ -25,6 +25,11 @@ class FakeRedis:
     async def expire(self, key: str, ttl: int) -> None:
         self.expired.append((key, ttl))
 
+    async def ping(self) -> bool:
+        if self.fail:
+            raise ConnectionError("redis down")
+        return True
+
 
 def test_under_limit_allowed():
     client = FakeRedis()
@@ -68,6 +73,11 @@ def test_redis_error_fails_closed():
     limiter = RedisRateLimiter(client, limit=1)
 
     assert asyncio.run(limiter.check("key-a")) is RateLimitDecision.UNAVAILABLE
+
+
+def test_ping_reports_healthy_and_unhealthy_redis():
+    assert asyncio.run(RedisRateLimiter(FakeRedis(), limit=1).ping()) is True
+    assert asyncio.run(RedisRateLimiter(FakeRedis(fail=True), limit=1).ping()) is False
 
 
 def test_keys_are_hashed_not_stored_raw():

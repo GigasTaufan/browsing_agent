@@ -3,8 +3,10 @@
 import hmac
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.datastructures import State
@@ -21,7 +23,11 @@ from policy.inbound_rate_limit import (
     RateLimiterProtocol,
     build_rate_limiter,
 )
+from run_context import AgentTimeoutError
 from tools.fetch import fetcher_cleanup
+from tools.search import validate_search_provider
+
+_request_id: ContextVar[str | None] = ContextVar("api_request_id", default=None)
 
 
 class AskRequest(BaseModel):
@@ -48,7 +54,7 @@ class AskResponse(BaseModel):
 
 
 def _default_agent_factory():
-    model = load_llm()
+    model = load_llm(max_retries=0)
     return define_agent(model=model, system_prompt=build_system_prompt())
 
 
@@ -65,7 +71,13 @@ def _rejected(
     started: float,
 ) -> JSONResponse:
     """Tutup request yang ditolak (setelah auth lolos) dan kembalikan envelope error."""
-    return _finish(state, reason, started, status_code=status_code, body=_error(code, message))
+    return _finish(
+        state,
+        reason,
+        started,
+        status_code=status_code,
+        body=_error(code, message),
+    )
 
 
 def _finish(
@@ -86,6 +98,7 @@ def _finish(
     duration["max"] = max(duration["max"], duration_seconds)
     oplog.log_event(
         "api.request",
+        request_id=_request_id.get(),
         outcome=outcome,
         status=status_code,
         duration_ms=round(duration_seconds * 1000),
@@ -135,17 +148,26 @@ def create_app(
     agent_factory: Callable[[], object] | None = None,
     rate_limiter: RateLimiterProtocol | None = None,
 ) -> FastAPI:
-    """Create the API app; its agent factory runs once for each app lifespan."""
+    """Create the API app; its agent factory runs once for each app lifespan.
+
+    API selalu membutuhkan inbound rate limiter: tanpa `rate_limiter` eksplisit,
+    `RATE_LIMIT_REDIS_URL` wajib diisi atau startup gagal (fail-closed).
+    """
     factory = agent_factory or _default_agent_factory
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         setup_tracing()
+        validate_search_provider()
         limiter = rate_limiter
         owns_limiter = False
         if limiter is None:
             limiter = build_rate_limiter()
             owns_limiter = limiter is not None
+        if limiter is None:
+            raise RuntimeError(
+                "RATE_LIMIT_REDIS_URL wajib untuk API; inbound rate limit tidak boleh nonaktif."
+            )
         app.state.rate_limiter = limiter
         app.state.concurrency_semaphore = threading.BoundedSemaphore(
             config.MAX_CONCURRENT_AGENT_RUNS
@@ -163,6 +185,37 @@ def create_app(
             fetcher_cleanup()
 
     app = FastAPI(lifespan=lifespan)
+
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request_id = uuid.uuid4().hex[:12]
+        request.state.request_id = request_id
+        token = _request_id.set(request_id)
+        try:
+            content_length = request.headers.get("content-length")
+            if content_length is not None:
+                try:
+                    length = int(content_length)
+                except ValueError:
+                    length = 0
+                if length > config.MAX_REQUEST_BYTES:
+                    response = _finish(
+                        app.state,
+                        "request_too_large",
+                        time.monotonic(),
+                        status_code=413,
+                        body=_error(
+                            "request_too_large",
+                            f"Body request terlalu besar (maksimal {config.MAX_REQUEST_BYTES} byte).",
+                        ),
+                    )
+                    response.headers["X-Request-ID"] = request_id
+                    return response
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            _request_id.reset(token)
 
     @app.exception_handler(HTTPException)
     async def handle_http_error(_request: Request, exc: HTTPException) -> JSONResponse:
@@ -193,17 +246,40 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def handle_internal_error(_request: Request, _exc: Exception) -> JSONResponse:
-        return JSONResponse(
+        request_id = getattr(_request.state, "request_id", None)
+        oplog.log_event("api.error", request_id=request_id, error=type(_exc).__name__)
+        response = JSONResponse(
             status_code=500,
             content=_error("internal_error", "Terjadi kesalahan internal."),
         )
+        if request_id:
+            response.headers["X-Request-ID"] = request_id
+        return response
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/readyz", response_model=None)
+    async def readyz() -> dict[str, str] | JSONResponse:
+        limiter = app.state.rate_limiter
+        if limiter is not None:
+            ping = getattr(limiter, "ping", None)
+            if ping is not None:
+                try:
+                    healthy = await ping()
+                except Exception:
+                    healthy = False
+                if not healthy:
+                    return JSONResponse(
+                        status_code=503,
+                        content={"status": "not_ready", "dependency": "redis"},
+                    )
+        return {"status": "ready"}
+
     @app.get("/metrics", response_class=PlainTextResponse)
-    async def metrics() -> str:
+    async def metrics(authorization: str | None = Header(default=None)) -> str:
+        _authenticate(authorization)
         # Counter dibaca/ditulis tanpa await di antara -> konsisten di event loop.
         return _render_metrics(app.state.metrics)
 
@@ -270,6 +346,15 @@ def create_app(
             )
         try:
             result = await run_in_threadpool(run_agent, state.agent, payload.question)
+        except AgentTimeoutError:
+            return _rejected(
+                state,
+                "timeout",
+                504,
+                "request_timeout",
+                "Permintaan melebihi batas waktu.",
+                started,
+            )
         except Exception:
             # Handler 500 global tidak tahu outcome; catat agar error agent terlihat di metrik.
             _finish(state, "error", started, status_code=500, body={})

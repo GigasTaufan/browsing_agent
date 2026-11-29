@@ -9,8 +9,8 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage
 
 import config
-from agent.planner import get_run_state
 from main import build_system_prompt, define_agent, run_agent
+from run_context import get_run_state
 from tests.research_helpers import research_decision
 from tools import fetch as fetch_module
 from tools import search as search_module
@@ -32,7 +32,9 @@ def sources(monkeypatch):
     )
     monkeypatch.setattr(search_module, "_search_ddgs", search)
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url: True)
+    monkeypatch.setattr(
+        fetch_module, "is_url_allowed", lambda url, timeout=None, rate_limiter=None: True
+    )
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
     fetcher.fetch.return_value = (
@@ -44,7 +46,7 @@ def sources(monkeypatch):
     return search, fetcher
 
 
-def fetch_unique(url):
+def fetch_unique(url, timeout=None):
     return (
         200,
         "text/html",

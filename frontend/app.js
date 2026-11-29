@@ -2,6 +2,7 @@
 
 const form = document.querySelector("#question-form");
 const questionInput = document.querySelector("#question");
+const accessKeyInput = document.querySelector("#ui-key");
 const submitButton = document.querySelector("#submit-button");
 const status = document.querySelector("#status");
 const result = document.querySelector("#result");
@@ -197,6 +198,7 @@ function setSubmitting(submitting) {
   isSubmitting = submitting;
   submitButton.disabled = submitting;
   questionInput.disabled = submitting;
+  accessKeyInput.disabled = submitting;
   submitButton.textContent = submitting ? "Sedang mencari…" : "Cari jawaban →";
 }
 
@@ -210,6 +212,12 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  const accessKey = accessKeyInput.value.trim();
+  if (!accessKey) {
+    accessKeyInput.focus();
+    return;
+  }
+
   result.hidden = true;
   errorPanel.hidden = true;
   status.hidden = false;
@@ -219,7 +227,11 @@ form.addEventListener("submit", async (event) => {
   try {
     const response = await fetch("/ui-api/v1/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${accessKey}`,
+      },
       body: JSON.stringify({ question }),
     });
     const payload = await response.json();

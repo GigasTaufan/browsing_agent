@@ -1,6 +1,7 @@
 """Riset adaptif dengan LLM scripted dan batas jaringan di-stub."""
 
 import json
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -8,7 +9,9 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage
 
 import config
+from agent.research import collect_evidence
 from main import build_system_prompt, define_agent, run_agent
+from run_context import AgentRunState, AgentTimeoutError
 from tools import fetch as fetch_module
 from tools import search as search_module
 
@@ -32,10 +35,12 @@ def web(monkeypatch):
     monkeypatch.setattr(config, "MAX_URLS_PER_QUERY", 3)
     monkeypatch.setattr(config, "MAX_TOOL_CALLS", 5)
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url: True)
+    monkeypatch.setattr(
+        fetch_module, "is_url_allowed", lambda url, timeout=None, rate_limiter=None: True
+    )
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
-    fetcher.fetch.side_effect = lambda url: (
+    fetcher.fetch.side_effect = lambda url, timeout=None: (
         200,
         "text/html",
         f"<title>{url}</title><body>SIP Trunk tersedia di Indonesia. Sumber: {url}.</body>",
@@ -47,7 +52,7 @@ def web(monkeypatch):
 def test_reformulates_and_follows_up_until_competitor_evidence(web, monkeypatch):
     queries = []
 
-    def search(query):
+    def search(query, timeout=None):
         queries.append(query)
         if query == "SIP trunk Telkom":
             return [
@@ -131,7 +136,7 @@ def test_invalid_decision_ids_cannot_invent_sources(web, monkeypatch):
     monkeypatch.setattr(
         search_module,
         "_search_ddgs",
-        lambda query: [
+        lambda query, timeout=None: [
             search_module.SearchResult(title="Produk", url="https://vendor.example/", snippet="SIP")
         ],
     )
@@ -164,3 +169,12 @@ def test_follow_up_search_stops_at_existing_budget(web, monkeypatch):
     assert result.citations == []
     search.assert_called_once()
     web.fetch.assert_not_called()
+
+
+def test_collect_evidence_stops_when_deadline_expired():
+    agent = Mock()
+    with AgentRunState(deadline=time.monotonic() - 1):
+        with pytest.raises(AgentTimeoutError):
+            collect_evidence(agent, "SIP trunk?")
+
+    agent.invoke.assert_not_called()

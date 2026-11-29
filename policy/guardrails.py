@@ -13,6 +13,11 @@ from urllib.parse import urlparse
 
 import config
 
+
+class BlockedTarget(ValueError):
+    """URL target fetch ditolak guardrail."""
+
+
 # Pola upaya bypass / otomasi ilegal (word boundary, case-insensitive).
 _BLOCKED_PATTERNS = re.compile(
     r"\b(?:"
@@ -48,21 +53,80 @@ def _is_private_ip(value: str | int) -> bool:
     return not ip.is_global
 
 
-def _resolves_to_private(hostname: str, port: int) -> bool:
-    """True jika hostname menuju alamat privat; family tanpa record tidak menggagalkan pengecekan."""
+def _resolve_answers(hostname: str, port: int) -> list[tuple]:
+    """Kumpulkan jawaban A/AAAA; family tanpa record tidak menggagalkan pengecekan."""
     answers: list[tuple] = []
     for family in (socket.AF_INET, socket.AF_INET6):
         try:
             answers.extend(
                 socket.getaddrinfo(hostname, port, family=family, proto=socket.IPPROTO_TCP)
             )
-        except OSError:
-            # Host A-only/AAAA-only: family ini tidak punya record, bukan alasan blokir.
+        except OSError, UnicodeError:
+            # Host A-only/AAAA-only atau nama tidak dapat di-encode: family ini gagal.
             continue
+    return answers
 
+
+def _resolves_to_private(hostname: str, port: int) -> bool:
+    """True jika hostname menuju alamat privat; family tanpa record tidak menggagalkan pengecekan."""
+    answers = _resolve_answers(hostname, port)
     if not answers:
         return True  # Tidak ada alamat yang bisa diverifikasi -> fail-closed
     return any(_is_private_ip(sockaddr[0]) for *_, sockaddr in answers)
+
+
+def _check_url_policy(url: str) -> tuple[str, int]:
+    """Validasi skema/domain/path/host dan kembalikan hostname serta port."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        raise BlockedTarget("[Guardrail]: URL tidak valid.") from None
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise BlockedTarget("[Guardrail]: Hanya URL http/https yang diizinkan.")
+
+    hostname = (parsed.hostname or "").lower()
+    domain = parsed.netloc.lower()
+    if not hostname:
+        raise BlockedTarget("[Guardrail]: URL tidak memiliki hostname.")
+
+    for blocked in config.GUARDRAIL_BLOCKED_DOMAINS:
+        if hostname == blocked or hostname.endswith("." + blocked):
+            raise BlockedTarget(
+                f"[Guardrail]: Domain '{domain}' termasuk dalam daftar yang tidak diizinkan."
+            )
+
+    # Tolak URL yang mengandung path login
+    path_lower = parsed.path.lower()
+    if any(f"/{kw}" in path_lower for kw in config.GUARDRAIL_BLOCKED_PATH_SEGMENTS):
+        raise BlockedTarget(
+            "[Guardrail]: URL mengandung halaman login/autentikasi — tidak diizinkan."
+        )
+
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        raise BlockedTarget("[Guardrail]: Port pada URL tidak valid.") from None
+
+    # Hostname tanpa titik hanya dipakai service internal container (redis, api, searxng).
+    if hostname == "localhost" or hostname.endswith(".localhost") or "." not in hostname:
+        raise BlockedTarget("[Guardrail]: URL menuju host internal — tidak diizinkan.")
+
+    return hostname, port
+
+
+def resolve_pinned_ip(hostname: str, port: int) -> str:
+    """Resolve sekali dan kembalikan IP publik untuk koneksi yang di-pin."""
+    answers = _resolve_answers(hostname, port)
+    if not answers or any(_is_private_ip(sockaddr[0]) for *_, sockaddr in answers):
+        raise BlockedTarget("[Guardrail]: URL menuju alamat internal/privat — tidak diizinkan.")
+    return str(answers[0][-1][0])
+
+
+def resolve_url_target(url: str) -> tuple[str, int, str]:
+    """Validasi URL dan kembalikan (hostname, port, IP publik yang di-pin)."""
+    hostname, port = _check_url_policy(url)
+    return hostname, port, resolve_pinned_ip(hostname, port)
 
 
 def is_url_blocked(url: str) -> tuple[bool, str]:
@@ -73,35 +137,10 @@ def is_url_blocked(url: str) -> tuple[bool, str]:
         (True, reason) jika URL diblokir.
         (False, "") jika lolos.
     """
-    parsed = urlparse(url)
-    scheme = parsed.scheme.lower()
-    if scheme not in ("http", "https"):
-        return True, "[Guardrail]: Hanya URL http/https yang diizinkan."
-
-    hostname = (parsed.hostname or "").lower()
-    domain = parsed.netloc.lower()
-    if not hostname:
-        return True, "[Guardrail]: URL tidak memiliki hostname."
-
-    for blocked in config.GUARDRAIL_BLOCKED_DOMAINS:
-        if hostname == blocked or hostname.endswith("." + blocked):
-            return True, (
-                f"[Guardrail]: Domain '{domain}' termasuk dalam daftar yang tidak diizinkan."
-            )
-
-    # Tolak URL yang mengandung path login
-    path_lower = parsed.path.lower()
-    if any(f"/{kw}" in path_lower for kw in config.GUARDRAIL_BLOCKED_PATH_SEGMENTS):
-        return True, "[Guardrail]: URL mengandung halaman login/autentikasi — tidak diizinkan."
-
     try:
-        port = parsed.port or (443 if scheme == "https" else 80)
-    except ValueError:
-        return True, "[Guardrail]: Port pada URL tidak valid."
-
-    # Hostname tanpa titik hanya dipakai service internal container (redis, api, searxng).
-    if hostname == "localhost" or hostname.endswith(".localhost") or "." not in hostname:
-        return True, "[Guardrail]: URL menuju host internal — tidak diizinkan."
+        hostname, port = _check_url_policy(url)
+    except BlockedTarget as exc:
+        return True, str(exc)
 
     if _resolves_to_private(hostname, port):
         return True, "[Guardrail]: URL menuju alamat internal/privat — tidak diizinkan."

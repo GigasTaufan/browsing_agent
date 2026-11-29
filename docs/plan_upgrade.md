@@ -1,5 +1,9 @@
 # Roadmap Upgrade: Browsing Agent
 
+> **Status 2026-11-28:** Phase 1–11 selesai dan v2.0.0 telah dirilis
+> (tag `v2.0.0`, commit `81467f3`). Dokumen ini bersifat historis; pekerjaan
+> pasca-2.0.0 dilacak di `docs/PRD.md` §12 dan `docs/GOVERNANCE.md`.
+
 Goal: upgrade repo `browsing_agent` dari MVP menjadi general browsing information agent yang aman, modular, dan legal-compliant.
 
 Context:
@@ -57,7 +61,7 @@ Phase 9 — Config and environment ✅ **COMPLETED**
 - All operational settings are required in `.env`; see `.env.example`.
 
 Phase 10 — Tests ✅ **COMPLETED**
-- `tests/` suite (20+ files) covering config, API, search, fetch/extract, evidence, research/synthesis, tracing, frontend, evaluation, integration.
+- `tests/` suite (25 files) covering config, API, search, fetch/extract, evidence, research/synthesis, tracing, frontend, evaluation, integration.
 
 Phase 11 — CLI ✅ **COMPLETED**
 - One-shot mode: `uv run main.py "your question"`

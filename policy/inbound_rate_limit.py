@@ -26,6 +26,8 @@ class RateLimiterProtocol(Protocol):
 
     async def check(self, api_key: str) -> RateLimitDecision: ...
 
+    async def ping(self) -> bool: ...
+
     async def aclose(self) -> None: ...
 
 
@@ -69,6 +71,14 @@ class RedisRateLimiter:
 
         return RateLimitDecision.ALLOWED if count <= self._limit else RateLimitDecision.LIMITED
 
+    async def ping(self) -> bool:
+        """Cek konektivitas Redis untuk readiness."""
+        try:
+            return bool(await self._client.ping())
+        except Exception as e:
+            oplog.log_event("rate_limit.redis_error", error=str(e), fail_closed=True)
+            return False
+
     async def aclose(self) -> None:
         """Tutup koneksi Redis (dipanggil saat app shutdown)."""
         try:
@@ -79,7 +89,8 @@ class RedisRateLimiter:
 
 def build_rate_limiter():
     """
-    Bangun RedisRateLimiter dari config; return None jika dinonaktifkan (dev/CLI).
+    Bangun RedisRateLimiter dari config; return None jika URL kosong.
+    API menolak startup tanpa limiter (ADR-0016); CLI tidak memakai builder ini.
     Timeout socket pendek agar fail-closed cepat saat Redis down.
     """
     if not config.RATE_LIMIT_REDIS_URL:

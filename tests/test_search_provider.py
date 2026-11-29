@@ -5,12 +5,18 @@ from unittest.mock import Mock, patch
 import pytest
 
 import config
+from run_context import AgentTimeoutError
 from tools import search as search_module
 
 
 def _set_config(monkeypatch, **kwargs):
     for name, value in kwargs.items():
         monkeypatch.setattr(search_module.config, name, value)
+
+
+def test_search_deadline_expired_raises():
+    with pytest.raises(AgentTimeoutError):
+        search_module.search_web("test", timeout=0)
 
 
 def test_searxng_provider_maps_json_results(monkeypatch):
@@ -116,11 +122,30 @@ def test_searxng_skipped_as_fallback_when_not_configured(monkeypatch):
 
 
 def test_unknown_provider_returns_clear_error(monkeypatch):
-    """config.py menolak SEARCH_PROVIDER asing saat startup; guard run-time tetap ada."""
+    """Provider tak terdaftar gagal saat runtime/search, bukan diam-diam kosong."""
     _set_config(monkeypatch, SEARCH_PROVIDER="google")
 
     with pytest.raises(RuntimeError, match="SEARCH_PROVIDER tidak dikenal"):
         search_module.search_web("test")
+
+
+def test_custom_provider_can_be_registered_without_touching_search_web(monkeypatch):
+    def custom_provider(query, timeout=None):
+        return [
+            search_module.SearchResult(title="Custom", url="https://custom.example/", snippet="x")
+        ]
+
+    monkeypatch.setitem(search_module._search_providers, "custom", custom_provider)
+    _set_config(
+        monkeypatch,
+        SEARCH_PROVIDER="custom",
+        SEARCH_FALLBACK_ENABLED=False,
+        MAX_SEARCH_RESULTS=5,
+    )
+
+    results = search_module.search_web("test")
+
+    assert [result.url for result in results] == ["https://custom.example/"]
 
 
 def test_searxng_without_base_url_raises(monkeypatch):

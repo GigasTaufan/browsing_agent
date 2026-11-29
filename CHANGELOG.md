@@ -4,6 +4,35 @@ Semua perubahan signifikan pada proyek ini didokumentasikan di file ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/),
 dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [3.0.0] - 2026-11-29
+
+### Security
+
+- Startup menolak API/UI/provider/SearXNG secret yang placeholder, <32 karakter, atau <8 karakter unik.
+- HTTP dan robots.txt memvalidasi setiap hop redirect; Selenium hanya membuka URL final tervalidasi dan memeriksa `current_url` sebelum evidence disimpan.
+- HttpFetcher (httpx) dan Chrome memakai egress proxy lokal dengan DNS pinning; target privat/metadata ditolak sebelum koneksi (ADR-0012).
+- `/ui-api/` mewajibkan `UI_API_KEY`; UI meminta kunci akses dan mengirim bearer tanpa menanamkannya di aset statis (ADR-0013).
+- `/metrics` memerlukan bearer API key; `/api/metrics` meneruskan `Authorization` (ADR-0013).
+- `/readyz` memeriksa Redis; `/healthz/ready` dan healthcheck API memakai endpoint itu (ADR-0015).
+- `X-Request-ID` disertakan pada respons; `api.request`/`api.error` mencatat `request_id` (ADR-0015).
+- API menolak startup tanpa inbound rate limiter (`RATE_LIMIT_REDIS_URL`); request >`MAX_REQUEST_BYTES` ditolak 413, dan egress proxy memotong respons >`FETCH_MAX_RESPONSE_BYTES` (ADR-0016).
+- CI mengunggah `coverage.xml`, menaikkan ambang coverage ke 84%, menjalankan job `eval` dengan grup `eval`, dan memeriksa body fungsi pada `agent`/`tools` (`check_untyped_defs`). Test regresi keamanan tetap mencakup redirect privat, placeholder secret, auth metrics, dan timeout (M3).
+- Run context dipindah ke modul netral; `tools` tidak lagi mengimpor `agent`, `storage` tidak mengimpor `tools`, HTTP client per thread menghapus serialisasi fetch, cache robots dibatasi LRU, dan provider pencarian memakai registry dengan validasi SearXNG saat startup (ADR-0017).
+- Tag `vX.Y.Z` memicu rilis otomatis: validasi tag/pyproject/CHANGELOG, build dan push image GHCR/GitLab, Trivy blocking `CRITICAL,HIGH`, SBOM SPDX, serta GitHub/GitLab release notes (M5, `docs/RELEASE.md`).
+- Dependency automation Dependabot/Renovate, pin `uv` di image, kalender audit bulanan, skrip tren evaluasi kuartalan, dan load smoke/kapasitas terdokumentasi (M6).
+- Image dirilis dengan `apt-get upgrade`, tanpa `pip`/`setuptools`/`wheel` runtime, dan Trivy memblokir hanya `CRITICAL/HIGH` yang sudah memiliki fix; temuan unfixed dicatat untuk audit.
+- Compose menambahkan init, healthcheck Redis/SearXNG, dependency API→Redis, log rotation, dan mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
+- Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
+
+### Changed
+
+- **BREAKING**: `FETCH_MAX_REDIRECTS` wajib di `.env` (referensi 5); secret lama yang pendek harus dirotasi.
+- **BREAKING**: pengguna UI harus memasukkan `UI_API_KEY` di form; scraper metrics harus mengirim bearer key. `UI_API_KEY`/`UI_TO_API_KEY` dibatasi ke karakter Nginx-safe.
+- **BREAKING**: `AGENT_REQUEST_TIMEOUT` (120) dan `BROWSER_PAGE_LOAD_TIMEOUT` (30) wajib; request yang melewati deadline menerima 504 `request_timeout`, Nginx menunggu 190 detik, dan page/script Selenium dibatasi. Agent API/CLI tidak memakai retry SDK LLM; `LLM_MAX_RETRIES` hanya untuk pemanggil non-agent.
+- **BREAKING**: `MAX_REQUEST_BYTES` (16384) dan `FETCH_MAX_RESPONSE_BYTES` (2000000) wajib; API tanpa `RATE_LIMIT_REDIS_URL` gagal startup (ADR-0016).
+
 ## [2.0.0] - 2026-11-28
 
 ### Added

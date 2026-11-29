@@ -1,6 +1,6 @@
 [project]
 name = "browsing-agent"
-version = "2.0.0"
+version = "3.0.0"
 description = "Agen browsing web dengan LLM ModelHub dan sumber jawaban."
 requires-python = ">=3.14"
 dependencies = [
@@ -62,11 +62,18 @@ module = [
     "gepa.*",
 ]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# T3.4: strictness bertahap pada modul inti; body fungsi tanpa anotasi ikut diperiksa.
+module = ["agent.*", "tools.*"]
+check_untyped_defs = true
 [tool.coverage.run]
 source = [
     "main",
     "api",
     "config",
+    "run_context",
+    "models",
     "agent",
     "tools",
     "policy",

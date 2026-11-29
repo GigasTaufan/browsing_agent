@@ -7,6 +7,8 @@ dibaca apa adanya dan divalidasi saat dipakai.
 """
 
 import os
+import re
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -71,6 +73,33 @@ def _require(names: list[str]) -> None:
         )
 
 
+_MIN_SECRET_LENGTH = 32
+_MIN_SECRET_UNIQUE_CHARS = 8
+_PLACEHOLDER_MARKERS = ("replace-with", "your-", "changeme", "dummy", "placeholder")
+_NGINX_SAFE_KEY = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
+
+
+def _validate_secret(name: str, value: str) -> None:
+    """Tolak secret placeholder atau terlalu lemah tanpa mencetak nilainya."""
+    lowered = value.casefold()
+    if any(marker in lowered for marker in _PLACEHOLDER_MARKERS) or lowered.endswith("-here"):
+        raise ValueError(
+            f"{name} masih memakai nilai placeholder; ganti dengan nilai acak yang unik."
+        )
+    if len(value) < _MIN_SECRET_LENGTH:
+        raise ValueError(f"{name} terlalu pendek; minimal {_MIN_SECRET_LENGTH} karakter.")
+    if len(set(value)) < _MIN_SECRET_UNIQUE_CHARS:
+        raise ValueError(
+            f"{name} tidak cukup acak; gunakan minimal {_MIN_SECRET_UNIQUE_CHARS} karakter unik."
+        )
+
+
+def _validate_nginx_safe_key(name: str, value: str) -> None:
+    """Tolak karakter yang dapat menyuntik konfigurasi Nginx."""
+    if not _NGINX_SAFE_KEY.fullmatch(value):
+        raise ValueError(f"{name} mengandung karakter yang tidak aman untuk konfigurasi Nginx.")
+
+
 # --- Azure OpenAI (fallback, opsional; divalidasi saat dipakai) ---
 AZURE_OPENAI_API_KEY = os.getenv("AZURE_OPENAI_API_KEY")
 AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT")
@@ -83,8 +112,10 @@ MODELHUB_BASE_URL = os.getenv("MODELHUB_BASE_URL")
 MODELHUB_MODEL_NAME = os.getenv("MODELHUB_MODEL_NAME")
 
 # --- Search Provider ---
-# SEARXNG_BASE_URL opsional; wajib jika SEARCH_PROVIDER=searxng (divalidasi saat dipakai).
+# SEARXNG_BASE_URL opsional untuk DuckDuckGo; wajib dan divalidasi saat startup
+# jika SEARCH_PROVIDER=searxng.
 SEARXNG_BASE_URL = os.getenv("SEARXNG_BASE_URL")
+SEARXNG_SECRET = os.getenv("SEARXNG_SECRET", "").strip()
 
 # --- MLflow GenAI Tracing ---
 # MLFLOW_TRACKING_URI dan kawan-kawannya hanya wajib jika tracing aktif.
@@ -109,12 +140,15 @@ _require(
         "REQUEST_TIMEOUT",
         "BROWSER_FALLBACK_ENABLED",
         "FETCH_MAX_RETRIES",
+        "FETCH_MAX_REDIRECTS",
         "BROWSER_WAIT_TIMEOUT",
         "FETCH_MAX_CONTENT_CHARS",
+        "FETCH_MAX_RESPONSE_BYTES",
         "USER_AGENT",
         "RATE_LIMIT_PER_DOMAIN_SECONDS",
         "ROBOTS_FAIL_OPEN",
         "ROBOTS_CACHE_TTL_SECONDS",
+        "ROBOTS_CACHE_MAX_ENTRIES",
         "SEARCH_PROVIDER",
         "SEARCH_FALLBACK_ENABLED",
         "MLFLOW_TRACING_ENABLED",
@@ -123,6 +157,9 @@ _require(
         "RATE_LIMIT_WINDOW_SECONDS",
         "MAX_CONCURRENT_AGENT_RUNS",
         "MAX_QUESTION_LENGTH",
+        "MAX_REQUEST_BYTES",
+        "AGENT_REQUEST_TIMEOUT",
+        "BROWSER_PAGE_LOAD_TIMEOUT",
         "MODELHUB_USER_AGENT",
         "SEARCH_TRUSTED_DOMAINS",
         "SEARCH_TRUSTED_SCORE",
@@ -155,13 +192,19 @@ if not API_ALLOWED_KEYS:
         "Variabel lingkungan wajib belum diisi di .env: API_ALLOWED_KEYS. "
         "Salin dari .env.example lalu sesuaikan nilainya."
     )
+for index, key in enumerate(API_ALLOWED_KEYS, start=1):
+    _validate_secret(f"API_ALLOWED_KEYS entri ke-{index}", key)
 if not UI_API_KEY:
     raise ValueError(
         "Variabel lingkungan wajib belum diisi di .env: UI_API_KEY. "
         "Salin dari .env.example lalu sesuaikan nilainya."
     )
+_validate_secret("UI_API_KEY", UI_API_KEY)
+_validate_nginx_safe_key("UI_API_KEY", UI_API_KEY)
 # Key service Nginx -> API (ADR-0009); boleh sama dengan UI_API_KEY untuk deployment kecil.
 UI_TO_API_KEY = UI_TO_API_KEY or UI_API_KEY
+_validate_secret("UI_TO_API_KEY", UI_TO_API_KEY)
+_validate_nginx_safe_key("UI_TO_API_KEY", UI_TO_API_KEY)
 if UI_API_KEY not in API_ALLOWED_KEYS or UI_TO_API_KEY not in API_ALLOWED_KEYS:
     raise ValueError(
         "UI_API_KEY dan UI_TO_API_KEY harus tercantum di API_ALLOWED_KEYS agar Nginx "
@@ -170,7 +213,10 @@ if UI_API_KEY not in API_ALLOWED_KEYS or UI_TO_API_KEY not in API_ALLOWED_KEYS:
 
 # --- LLM (provider utama ModelHub; Azure hanya fallback) ---
 # Keduanya opsional satu per satu, tetapi minimal satu provider harus lengkap.
+if AZURE_OPENAI_API_KEY:
+    _validate_secret("AZURE_OPENAI_API_KEY", AZURE_OPENAI_API_KEY)
 if MODELHUB_API_KEY:
+    _validate_secret("MODELHUB_API_KEY", MODELHUB_API_KEY)
     if not MODELHUB_BASE_URL or not MODELHUB_MODEL_NAME:
         raise ValueError(
             "MODELHUB_BASE_URL dan MODELHUB_MODEL_NAME wajib diisi jika MODELHUB_API_KEY digunakan."
@@ -183,14 +229,22 @@ elif not (AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_PREVIE
     )
 
 # --- Search Provider ---
-# Nilai valid divalidasi saat startup (SEARXNG_BASE_URL opsional, divalidasi saat dipakai).
-_SEARCH_PROVIDERS = ("duckduckgo", "searxng")
+# Nama provider divalidasi terhadap registry saat API/agent start; provider
+# kustom cukup didaftarkan di tools/search.py.
 SEARCH_PROVIDER = os.getenv("SEARCH_PROVIDER", "").strip().lower()
-if SEARCH_PROVIDER not in _SEARCH_PROVIDERS:
-    raise ValueError(
-        f"SEARCH_PROVIDER harus salah satu dari {', '.join(_SEARCH_PROVIDERS)}, "
-        f"ditemukan: {SEARCH_PROVIDER!r}."
-    )
+if not SEARCH_PROVIDER:
+    raise ValueError("Variabel lingkungan wajib belum diisi di .env: SEARCH_PROVIDER.")
+if SEARCH_PROVIDER == "searxng":
+    if not SEARXNG_BASE_URL:
+        raise ValueError("SEARXNG_BASE_URL wajib diisi jika SEARCH_PROVIDER=searxng.")
+    _searxng_url = urlsplit(SEARXNG_BASE_URL)
+    if _searxng_url.scheme not in {"http", "https"} or not _searxng_url.netloc:
+        raise ValueError(
+            f"SEARXNG_BASE_URL harus URL http(s) yang valid, ditemukan: {SEARXNG_BASE_URL!r}."
+        )
+
+if SEARXNG_SECRET:
+    _validate_secret("SEARXNG_SECRET", SEARXNG_SECRET)
 
 # --- LLM (parameter inferensi) ---
 LLM_TEMPERATURE = _env_float("LLM_TEMPERATURE")
@@ -213,8 +267,16 @@ if SEARCH_CANDIDATE_LIMIT < MAX_SEARCH_RESULTS:
 REQUEST_TIMEOUT = _env_int("REQUEST_TIMEOUT")
 BROWSER_FALLBACK_ENABLED = _env_bool("BROWSER_FALLBACK_ENABLED")
 FETCH_MAX_RETRIES = _env_int("FETCH_MAX_RETRIES")
+FETCH_MAX_REDIRECTS = _env_int("FETCH_MAX_REDIRECTS")
 BROWSER_WAIT_TIMEOUT = _env_int("BROWSER_WAIT_TIMEOUT")
+BROWSER_PAGE_LOAD_TIMEOUT = _env_int("BROWSER_PAGE_LOAD_TIMEOUT")
+if BROWSER_PAGE_LOAD_TIMEOUT <= 0:
+    raise ValueError("BROWSER_PAGE_LOAD_TIMEOUT harus lebih dari 0.")
 FETCH_MAX_CONTENT_CHARS = _env_int("FETCH_MAX_CONTENT_CHARS")
+# Batas byte respons di egress proxy (HTTP body dan tunnel CONNECT).
+FETCH_MAX_RESPONSE_BYTES = _env_int("FETCH_MAX_RESPONSE_BYTES")
+if FETCH_MAX_RESPONSE_BYTES <= 0:
+    raise ValueError("FETCH_MAX_RESPONSE_BYTES harus lebih dari 0.")
 # Backoff eksponensial: base ** attempt (detik).
 FETCH_BACKOFF_BASE_SECONDS = _env_float("FETCH_BACKOFF_BASE_SECONDS")
 # Halaman HTML dengan teks lebih pendek dari ini dianggap JS-heavy.
@@ -231,6 +293,9 @@ RATE_LIMIT_PER_DOMAIN_SECONDS = _env_float("RATE_LIMIT_PER_DOMAIN_SECONDS")
 # True: robots.txt gagal di-fetch (non-404) => izinkan. False: tolak (fail-closed).
 ROBOTS_FAIL_OPEN = _env_bool("ROBOTS_FAIL_OPEN")
 ROBOTS_CACHE_TTL_SECONDS = _env_int("ROBOTS_CACHE_TTL_SECONDS")
+ROBOTS_CACHE_MAX_ENTRIES = _env_int("ROBOTS_CACHE_MAX_ENTRIES")
+if ROBOTS_CACHE_MAX_ENTRIES <= 0:
+    raise ValueError("ROBOTS_CACHE_MAX_ENTRIES harus lebih dari 0.")
 
 # --- Guardrails ---
 # Domain sensitif dicocokkan per label; path login/auth ditolak.
@@ -287,3 +352,9 @@ if RATE_LIMIT_BUCKET_TTL_FACTOR < 1:
     raise ValueError("RATE_LIMIT_BUCKET_TTL_FACTOR harus >= 1.")
 MAX_CONCURRENT_AGENT_RUNS = _env_int("MAX_CONCURRENT_AGENT_RUNS")
 MAX_QUESTION_LENGTH = _env_int("MAX_QUESTION_LENGTH")
+MAX_REQUEST_BYTES = _env_int("MAX_REQUEST_BYTES")
+if MAX_REQUEST_BYTES <= 0:
+    raise ValueError("MAX_REQUEST_BYTES harus lebih dari 0.")
+AGENT_REQUEST_TIMEOUT = _env_int("AGENT_REQUEST_TIMEOUT")
+if AGENT_REQUEST_TIMEOUT <= 0:
+    raise ValueError("AGENT_REQUEST_TIMEOUT harus lebih dari 0.")

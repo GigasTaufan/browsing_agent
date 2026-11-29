@@ -41,10 +41,11 @@ Bahasa utama untuk komentar, docstring, dan dokumentasi adalah **Bahasa Indonesi
 browsing_agent/
 ├── main.py                      # CLI entry point: LLM, tracing, system prompt, agent loop
 ├── api.py                       # FastAPI app factory: auth bearer, rate limit, concurrency cap
+├── run_context.py               # Per-run state netral: tool limits, evidence, blocked domains
+├── models.py                    # Model domain bersama (ExtractedPage)
 ├── oplog.py                     # Structured operational log (JSON lines ke stderr)
 ├── config.py                    # Load .env, fail-fast validation
 ├── agent/
-│   ├── planner.py               # Per-run state (ContextVar): tool limits, evidence, blocked domains
 │   ├── research.py              # Plan → select → review loop; kuota per run
 │   └── synthesis.py             # Sintesis jawaban + validasi citations
 ├── tools/
@@ -53,6 +54,7 @@ browsing_agent/
 │   └── extract.py               # Ekstraksi konten trafilatura/BS4, Pydantic models
 ├── policy/
 │   ├── guardrails.py            # Blokir query & URL (keyword/domain filter)
+│   ├── egress.py                # Proxy egress lokal HTTP/HTTPS + DNS pinning
 │   ├── robots.py                # robots.txt checker (TTL cache, ROBOTS_FAIL_OPEN, 404=allow)
 │   ├── rate_limit.py            # Rate limit per domain outbound (time.sleep)
 │   └── inbound_rate_limit.py    # Rate limit per API key via Redis (fail-closed)
@@ -64,7 +66,7 @@ browsing_agent/
 ├── searxng/settings.yml         # Konfigurasi SearXNG (JSON format)
 ├── tests/                       # pytest (unit + integration nginx)
 ├── docs/
-│   ├── adr/                     # ADR-0001..0010 (state, fetch, nginx, robots, rate limit, SSRF, observability)
+│   ├── adr/                     # ADR-0001..0017 (state, fetch, nginx, rate limit, SSRF, egress, UI/metrics, timeout, ops, limits, layering)
 │   ├── PRD.md
 │   ├── plan_upgrade.md          # Roadmap ADLC
 │   └── RUNBOOK.md               # Operasional stack
@@ -104,7 +106,7 @@ uv run python -m pytest tests/
 - **Quality gate** (wajib hijau sebelum commit):
   ```bash
   uv run --no-sync ruff check . && uv run --no-sync ruff format --check . \
-    && uv run --no-sync mypy . && uv run --no-sync python -m pytest tests/ -q --cov --cov-fail-under=83
+    && uv run --no-sync mypy . && uv run --no-sync python -m pytest tests/ -q --cov --cov-fail-under=84
   ```
 
 # Testing Instructions
@@ -124,8 +126,9 @@ uv run python -m pytest tests/
 - **UI key**: Frontend tidak menyimpan key; Nginx menyuntik `UI_TO_API_KEY` (ADR-0003, ADR-0009).
 - **Tool call limiting**: Per-run state ContextVar, di-reset tiap query (ADR-0001).
 - **robots.txt**: Dicek sebelum fetch; kebijakan fail-open/closed via `ROBOTS_FAIL_OPEN` (ADR-0004).
-- **Rate limiting**: Outbound per-domain delay; inbound per-API-key via Redis, fail-closed 503 (ADR-0006).
-- **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008) + panjang pertanyaan (`MAX_QUESTION_LENGTH`).
+- **Rate limiting**: Outbound per-domain delay; inbound per-API-key via Redis, fail-closed 503 (ADR-0006). API menolak startup tanpa limiter (ADR-0016).
+- **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008, redirect divalidasi per hop — ADR-0011, egress proxy/DNS pinning — ADR-0012), panjang pertanyaan (`MAX_QUESTION_LENGTH`), dan batas body request (`MAX_REQUEST_BYTES`, ADR-0016).
+- **UI/metrics auth**: `UI_API_KEY` divalidasi Nginx; `/metrics` memakai bearer API key dan `/api/metrics` meneruskan `Authorization` (ADR-0013).
 - **Privasi trace**: span `browsing_agent.request` menyimpan pertanyaan dan jawaban akhir mentah di MLflow; batasi akses dan retensi sesuai kebijakan data.
 - **Safe crawling policy**: Tidak ada proxy rotation, fingerprint spoofing, CAPTCHA/paywall bypass. Dilarang keras.
 - **Browser isolation**: Selenium headless via `ChromeDriverManager`.
@@ -154,14 +157,24 @@ Keputusan arsitektur signifikan didokumentasi di `docs/adr/`:
 - ADR-0008 — blokir URL internal/privat (SSRF)
 - ADR-0009 — kredensial Nginx terpisah & `/healthz/ready`
 - ADR-0010 — observability minimal (`/metrics`, event `api.request`)
+- ADR-0011 — validasi redirect HTTP/robots dan URL final browser
+- ADR-0012 — egress proxy lokal dengan DNS pinning
+- ADR-0013 — kunci akses UI dan autentikasi metrics
+- ADR-0014 — deadline request agent dan timeout browser
+- ADR-0015 — readiness, request ID, dan hardening operasional
+- ADR-0016 — limiter inbound wajib dan batas ukuran request/response
+- ADR-0017 — run context netral, fetch paralel, cache robots, registry provider
 
-# Release Process
+## Release Process
 
 1. Pastikan quality gate hijau dan `CHANGELOG.md` sudah mencantumkan perubahan rilis.
 2. Bump `version` di `pyproject.toml` (semver), lalu jalankan `uv lock` agar `uv.lock`
    mencatat versi baru (tanpa ini, `uv sync --locked` di Docker build CI akan gagal).
-3. Merge `development` → `main`.
-4. Tag annotated di `main`: `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`.
+3. Validasi metadata rilis: `uv run --no-sync python scripts/check_release.py --tag vX.Y.Z`.
+4. Merge `development` → `main`.
+5. Tag annotated di `main`: `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`.
+   Workflow tag membangun image, memindai CRITICAL/HIGH, membuat SBOM, mendorong
+   image ke registry, dan membuat release notes; lihat `docs/RELEASE.md`.
 
 Hook lokal (opsional tapi disarankan): `uv run pre-commit install` — menjalankan
 ruff check/format + hygiene check pada setiap commit.

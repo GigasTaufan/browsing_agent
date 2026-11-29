@@ -1,8 +1,8 @@
 # Product Requirements Document (PRD) — Browsing Agent
 
-**Versi**: 1.2
+**Versi**: 2.0.0
 **Tanggal**: 2026-11-28
-**Status**: Implementasi saat ini (v1.2)
+**Status**: Implementasi saat ini (v2.0.0)
 **Bahasa**: Indonesia
 
 ---
@@ -29,9 +29,9 @@ Membangun agen browsing web yang aman, modular, dan legal-compliant untuk menjaw
 
 ---
 
-## 2. Current State (v1.2)
+## 2. Current State (v2.0.0)
 
-Aplikasi saat ini telah berkembang dari MVP menjadi **v1.2** dengan arsitektur modular. Semua keterbatasan MVP telah diatasi.
+Aplikasi saat ini adalah **v2.0.0** dengan arsitektur modular. Seluruh fase upgrade MVP telah selesai. Temuan audit pasca-rilis yang masih terbuka dicatat di §12; status "selesai" tidak berarti bebas risiko.
 
 | Aspek | Deskripsi |
 |-------|-----------|
@@ -54,19 +54,20 @@ Aplikasi saat ini telah berkembang dari MVP menjadi **v1.2** dengan arsitektur m
 
 ---
 
-## 3. Target State (v1.2)
+## 3. Target State (v2.0.0)
 
-Hasil akhir setelah 11 fase upgrade:
+Hasil akhir setelah 11 fase upgrade dan rilis 2.0.0:
 
 ### 3.1 Arsitektur Modular
 ```
 browsing_agent/
 ├── main.py              # Entry point CLI
 ├── api.py               # FastAPI app factory + endpoint
+├── run_context.py       # State per-query netral: tool limits, evidence, blocked domains
+├── models.py            # Model domain bersama (ExtractedPage)
 ├── oplog.py             # Structured operational log
 ├── config.py            # Environment, settings, constants (fail-fast)
 ├── agent/
-│   ├── planner.py       # State per-query: tool limits, evidence, blocked domains
 │   ├── research.py      # Plan → select → review iteratif
 │   └── synthesis.py     # Sintesis jawaban + validasi citations
 ├── tools/
@@ -105,7 +106,7 @@ browsing_agent/
 ## 4. Functional Requirements
 
 ### FR-1: Pencarian Web
-- **FR-1.1**: Agen harus dapat melakukan pencarian web memakai provider yang dipilih lewat `SEARCH_PROVIDER` (`duckduckgo` atau `searxng`; template `searxng`).
+- **FR-1.1**: Agen harus dapat melakukan pencarian web memakai provider yang dipilih lewat `SEARCH_PROVIDER`; provider didaftarkan via registry (`duckduckgo`, `searxng`, atau kustom).
 - **FR-1.2**: Arsitektur harus mendukung penambahan search provider lain (Google Custom Search, Brave Search) tanpa mengubah kode inti.
 - **FR-1.3**: Hasil pencarian di-rank memakai skor domain kredibel (`SEARCH_TRUSTED_DOMAINS`) dan dedup URL; freshness belum diimplementasikan.
 - **FR-1.4**: Deduplikasi URL berdasarkan canonical URL / content hash.
@@ -236,7 +237,8 @@ flowchart TD
 | `api.py` | FastAPI app factory: auth, rate limit, concurrency, endpoint. |
 | `oplog.py` | Structured operational log (JSON lines). |
 | `config.py` | Load `.env`, settings, validasi fail-fast. |
-| `agent/planner.py` | State management per-query: tool limits, evidence, blocked domains. |
+| `run_context.py` | State management per-query netral: tool limits, evidence, blocked domains. |
+| `models.py` | Model domain bersama, termasuk `ExtractedPage`. |
 | `agent/research.py` | Loop plan → select → review; kuota per run. |
 | `agent/synthesis.py` | Sintesis jawaban dari evidence + validasi citations. |
 | `tools/search.py` | Interface search provider (DuckDuckGo/SearXNG), ranking hasil. |
@@ -257,7 +259,7 @@ Proyek dikerjakan dalam **11 fase** sesuai roadmap.
 - **Deliverables**:
   - Buat direktori: `agent/`, `tools/`, `policy/`, `storage/`, `tests/`.
   - Pindahkan logika ke file yang sesuai:
-    - `browsing_agent_selenium.py` → `main.py`, `agent/planner.py`
+    - `browsing_agent_selenium.py` → `main.py`, `run_context.py`
     - `conf/tool_selenium.py` → `tools/search.py`, `tools/fetch.py`, `tools/extract.py`
   - Tambah `config.py` untuk settings.
 - **Acceptance Criteria**:
@@ -407,10 +409,10 @@ Proyek dikerjakan dalam **11 fase** sesuai roadmap.
 ### US-3: Developer Maintainer
 > Sebagai developer, saya ingin menambahkan search provider baru tanpa mengubah kode inti, agar integrasi lebih mudah.
 
-**Skenario**:
-1. Developer membuat class baru yang mengimplementasikan interface `SearchProvider`.
-2. Daftarkan di `config.py`.
-3. Agen otomatis menggunakan provider baru tanpa ubah `planner.py`.
+**Skenario saat ini**:
+1. Developer menambahkan fungsi provider dan memanggil `register_search_provider` di `tools/search.py`.
+2. `SEARCH_PROVIDER` dipilih lewat `.env`; API memvalidasi nama provider ke registry saat startup.
+3. Penambahan provider tidak mengubah `search_web` maupun `run_context.py`.
 
 ---
 
@@ -460,9 +462,16 @@ variabel Compose (`RATE_LIMIT_REDIS_URL`, `SEARXNG_BASE_URL`,
 
 ---
 
-## 10. Acceptance Criteria (Keseluruhan)
+## 10. Acceptance Criteria Rilis 2.0.0
 
-Aplikasi telah memenuhi semua acceptance criteria:
+Acceptance criteria rilis 2.0.0 (quality gate CI pada commit rilis):
+
+> Catatan audit 2026-11-28: `ruff`, `ruff format --check`, dan `mypy` lulus.
+> Perintah: `pytest tests/ -q -p no:cacheprovider --ignore=tests/integration/test_nginx_config.py --ignore=tests/test_compose.py`
+> → 183 lulus, 13 di-skip (group `eval` tidak terpasang). Empat test kontrak
+> Nginx non-Docker lulus terpisah; test Docker/Compose dan pengukuran coverage
+> tidak dijalankan pada audit. Coverage ≥83% adalah gate CI dan belum
+> diverifikasi untuk commit rilis pada audit ini.
 
 - [x] Agen dapat menjawab pertanyaan informasi umum menggunakan search + browsing.
 - [x] Setiap jawaban yang dirilis memiliki citation valid; tanpa bukti, agen menolak menjawab tanpa citation.
@@ -472,7 +481,8 @@ Aplikasi telah memenuhi semua acceptance criteria:
 - [x] Browser di-reuse atau hanya digunakan sebagai fallback.
 - [x] Tidak ada stealth, proxy rotation, CAPTCHA bypass, atau paywall bypass.
 - [x] CLI mendukung mode argumen dan mode interaktif.
-- [x] Quality gate hijau: `ruff`, `mypy`, `pytest`; coverage ≥83%.
+- [x] Quality gate CI terpasang: `ruff`, `mypy`, `pytest`, dan coverage ≥83% di workflow.
+- [ ] Verifikasi coverage ≥83% untuk commit rilis `81467f3` (tidak dijalankan pada audit M0).
 - [x] Parameter runtime terpusat di `config.py`/`.env`; parameter evaluasi di `evals/schema.py`/`EVAL_*`.
 
 ---
@@ -492,3 +502,30 @@ Aplikasi telah memenuhi semua acceptance criteria:
 - Tidak boleh melakukan personal data harvesting.
 - Tidak boleh mengotomatisasi login.
 - Semua kode harus menggunakan Bahasa Indonesia untuk komentar/docstring/UI.
+
+---
+
+## 12. Known Issues (Audit 2026-11-28)
+
+Seluruh temuan High/Critical audit 2026-11-28 sudah ditutup pada M1 A–D. Tidak ada
+temuan High/Critical terbuka; sisa pekerjaan adalah reliability/ops backlog.
+
+**Ditutup di M1-A:** SEC-02 (placeholder/secret lemah ditolak saat startup) dan
+redirect HTTP/robots (validasi per hop, final-URL browser preflight).
+
+**Ditutup di M1-B:** SEC-01 (egress proxy lokal + DNS pinning untuk HttpFetcher
+dan Chrome). Residual: kompromi renderer, kanal non-HTTP, dan proxy lokal tanpa
+autentikasi di `127.0.0.1`.
+
+**Ditutup di M1-C:** SEC-03 (UI key divalidasi Nginx) dan proteksi metrics
+(bearer API key; `/healthz` tetap publik).
+
+**Ditutup di M1-D:** REL-01 (deadline request 120 detik, Nginx 190 detik,
+respons 504 `request_timeout`) dan REL-03 (`BROWSER_PAGE_LOAD_TIMEOUT` 30 detik
+untuk page/script).
+
+**Ditutup di M1-E (operasional):** `/readyz` dengan ping Redis, Compose
+init/healthcheck/dependency/log rotation/mem limit, `X-Request-ID` + `api.error`,
+dan rate limit cache-miss robots (ADR-0015).
+
+SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

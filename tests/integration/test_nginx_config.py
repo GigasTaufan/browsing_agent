@@ -31,28 +31,49 @@ def test_caller_ingress_forwards_auth_header_to_api():
 
     assert "proxy_pass $api_upstream;" in caller
     assert "proxy_set_header Authorization $http_authorization;" in caller
+    assert "proxy_read_timeout 190s;" in caller
+    assert "proxy_send_timeout 190s;" in caller
 
 
 def test_ui_ingress_uses_server_key_and_never_serves_it_to_browser():
     config = NGINX_TEMPLATE.read_text(encoding="utf-8")
-    ui = _location_block(config, "/ui-api/")
+    start = config.index("location /ui-api/ {")
+    end = config.index("location / {", start)
+    ui = config[start:end]
 
     assert "rewrite ^/ui-api/(.*)$ /api/$1 break;" in ui
     assert "proxy_pass $api_upstream;" in ui
-    # ADR-0009: key service yang disuntik berbeda dari key browser.
+    # UI key browser divalidasi Nginx; key service tetap disuntik ke API.
+    assert 'if ($http_authorization != "Bearer ${UI_API_KEY}") {' in ui
+    assert "return 401" in ui
     assert 'proxy_set_header Authorization "Bearer ${UI_TO_API_KEY}";' in ui
-    assert "${UI_API_KEY}" not in config
+    assert "proxy_read_timeout 190s;" in ui
+    assert "proxy_send_timeout 190s;" in ui
     for asset in (FRONTEND / "index.html", FRONTEND / "app.js"):
         assert "UI_API_KEY" not in asset.read_text(encoding="utf-8")
 
 
+def test_metrics_ingress_forwards_auth_header_to_api():
+    config = NGINX_TEMPLATE.read_text(encoding="utf-8")
+    metrics = _location_block(config, "/api/metrics")
+
+    assert "proxy_pass $api_upstream/metrics;" in metrics
+    assert "proxy_set_header Authorization $http_authorization;" in metrics
+
+
 def test_readiness_proxies_api_health_instead_of_static_ok():
-    """Health check port publish harus gagal bila API mati (ADR-0009)."""
+    """Health check port publish harus gagal bila API/Redis tidak siap (ADR-0009/0015)."""
     config = NGINX_TEMPLATE.read_text(encoding="utf-8")
     ready = _location_block(config, "/healthz/ready")
 
-    assert "proxy_pass $api_upstream/healthz;" in ready
+    assert "proxy_pass $api_upstream/readyz;" in ready
     assert "return 200" not in ready
+
+
+def test_request_body_limit_matches_api_cap():
+    config = NGINX_TEMPLATE.read_text(encoding="utf-8")
+
+    assert "client_max_body_size 16k;" in config
 
 
 def test_upstream_dns_is_reresolved_at_runtime():
@@ -86,10 +107,13 @@ import json
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/healthz":
+        if self.path == "/readyz":
+            body = b'{"status":"ready"}'
+        elif self.path == "/healthz":
+            body = b"ok"
+        else:
             self.send_error(404)
             return
-        body = b"ok"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -199,6 +223,11 @@ HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
         frontend_response = docker("exec", nginx_name, "wget", "-qO-", "http://127.0.0.1/")
         assert "Temukan jawaban yang berlandaskan sumber" in frontend_response.stdout
 
+        ready_response = docker(
+            "exec", nginx_name, "wget", "-qO-", "http://127.0.0.1/healthz/ready"
+        )
+        assert ready_response.stdout == '{"status":"ready"}'
+
         result = docker(
             "exec",
             nginx_name,
@@ -219,6 +248,31 @@ HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
                 }
             ],
         }
+
+        ui_unauth = docker(
+            "exec",
+            nginx_name,
+            "wget",
+            "-qO-",
+            '--post-data={"question":"Ingress smoke question"}',
+            "--header=Content-Type: application/json",
+            "http://127.0.0.1/ui-api/v1/ask",
+            check=False,
+        )
+        assert ui_unauth.returncode != 0
+        assert "401" in ui_unauth.stderr
+
+        ui_result = docker(
+            "exec",
+            nginx_name,
+            "wget",
+            "-qO-",
+            '--post-data={"question":"Ingress smoke question"}',
+            f"--header=Authorization: Bearer {caller_key}",
+            "--header=Content-Type: application/json",
+            "http://127.0.0.1/ui-api/v1/ask",
+        )
+        assert json.loads(ui_result.stdout) == json.loads(result.stdout)
     finally:
         docker("rm", "--force", nginx_name, check=False)
         docker("rm", "--force", stub_name, check=False)

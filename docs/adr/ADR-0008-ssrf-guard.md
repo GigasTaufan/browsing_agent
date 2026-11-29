@@ -31,3 +31,13 @@ adalah intranet satu host. Verifikasi memakai `fetch` yang sama lintas HTTP dan 
 - Domain publik (mis. `example.com`) tetap dapat di-fetch; URL yang gagal di-resolve
   diperlakukan sebagai diblokir (fail-closed).
 - `tests/test_guardrails.py` memverifikasi setiap kategori.
+
+## Amendment 2026-11-28
+
+Redirect HTTP dan robots.txt kini divalidasi per hop (ADR-0011). Selenium hanya
+membuka URL final yang sudah tervalidasi dan memeriksa `driver.current_url`
+sebelum evidence disimpan; ADR-0012 menambahkan egress proxy dan DNS pinning.
+
+Untuk `HttpFetcher` dan browser, DNS kini di-resolve sekali dan koneksi di-pin ke
+IP publik (ADR-0012). Pernyataan "resolver sistem" di atas berlaku untuk
+robots.txt dan bukan jalur konten.

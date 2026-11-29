@@ -18,6 +18,19 @@ services:
       SEARCH_PROVIDER: ${SEARCH_PROVIDER:?Set SEARCH_PROVIDER in .env (copy .env.example first)}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    init: true
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    mem_limit: 2g
     networks:
       - backend
       - egress
@@ -26,7 +39,7 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"
       interval: 30s
       timeout: 5s
       retries: 3
@@ -43,12 +56,40 @@ services:
     networks:
       - egress
     restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=2)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    mem_limit: 512m
 
   redis:
     image: redis:7-alpine
     networks:
       - backend
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    mem_limit: 256m
 
   nginx:
     image: nginx:alpine
@@ -56,7 +97,8 @@ services:
       api:
         condition: service_healthy
     environment:
-      # ADR-0009: key browser (UI_API_KEY) dan key service Nginx->API (UI_TO_API_KEY) terpisah.
+      # ADR-0009/ADR-0013: UI_API_KEY divalidasi Nginx; UI_TO_API_KEY
+      # disuntik Nginx ke /ui-api/ (key service).
       UI_API_KEY: ${UI_API_KEY:?Set UI_API_KEY in .env (copy .env.example first)}
       UI_TO_API_KEY: ${UI_TO_API_KEY:?Set UI_TO_API_KEY in .env (copy .env.example first)}
     ports:
@@ -72,6 +114,12 @@ services:
       # container yang hanya menempel di network internal tidak menerima trafik host.
       - egress
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    mem_limit: 128m
     healthcheck:
       test:
         - CMD

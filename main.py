@@ -9,6 +9,7 @@ import hashlib
 import os
 import socket
 import sys
+import time
 import tomllib
 from contextlib import contextmanager
 from datetime import date, datetime
@@ -18,10 +19,10 @@ from langchain.agents import create_agent
 from langchain_openai import AzureChatOpenAI, ChatOpenAI
 
 import config
-from agent.planner import AgentRunResult, AgentRunState
 from agent.research import ResearchError, collect_evidence
 from agent.synthesis import finalize_answer, invoke_synthesis
 from policy.guardrails import is_query_blocked
+from run_context import AgentRunResult, AgentRunState, AgentTimeoutError
 from tools.fetch import fetcher_cleanup
 
 _mlflow = None
@@ -261,32 +262,48 @@ def define_agent(model, system_prompt):
     return create_agent(model=model, tools=[], system_prompt=system_prompt)
 
 
-def run_agent(agent, question: str, verbose: bool = False) -> AgentRunResult:
+def run_agent(
+    agent,
+    question: str,
+    verbose: bool = False,
+    timeout_seconds: float | None = None,
+) -> AgentRunResult:
     """Jalankan satu request dalam trace root; panggilan LangChain menjadi child span."""
+    timeout = config.AGENT_REQUEST_TIMEOUT if timeout_seconds is None else timeout_seconds
+    deadline = time.monotonic() + timeout
     with _agent_request_span(question) as span:
-        result = _run_agent(agent, question, verbose)
+        result = _run_agent(agent, question, verbose, deadline)
         if span is not None:
             _set_agent_request_outputs(span, result)
         return result
 
 
-def _run_agent(agent, question: str, verbose: bool = False) -> AgentRunResult:
+def _run_agent(
+    agent,
+    question: str,
+    verbose: bool = False,
+    deadline: float | None = None,
+) -> AgentRunResult:
     """Kumpulkan bukti dahulu; hanya rilis jawaban dengan referensi yang valid."""
-    with AgentRunState():
+    with AgentRunState(deadline=deadline) as state:
         blocked, reason = is_query_blocked(question)
         if blocked:
             return AgentRunResult(answer=reason, citations=[])
+        state.check_deadline()
         try:
             evidence = collect_evidence(agent, question)
         except ResearchError:
+            state.check_deadline()
             return AgentRunResult(
                 answer="Penilaian riset tidak menghasilkan keputusan yang valid. "
                 "Saya tidak akan memberikan jawaban tanpa bukti terverifikasi. Silakan coba lagi.",
                 citations=[],
             )
+        state.check_deadline()
         if verbose and evidence:
             print(f"[Planner]: Menyintesis dari {len(evidence)} sumber web.")
         draft = invoke_synthesis(agent, question, evidence)
+        state.check_deadline()
         return finalize_answer(draft.raw_answer, evidence)
 
 
@@ -321,8 +338,8 @@ def main():
     # 0) Aktifkan MLflow tracing (opsional)
     setup_tracing(verbose=verbose)
 
-    # 1) Load LLM
-    llm = load_llm(verbose=verbose)
+    # 1) Load LLM (tanpa retry SDK; deadline request mengatur batas total)
+    llm = load_llm(verbose=verbose, max_retries=0)
 
     # 3) Create Agent (sintesis tanpa tool-calling)
     agent = define_agent(model=llm, system_prompt=build_system_prompt())
@@ -330,8 +347,12 @@ def main():
     # 4) Run sesuai mode
     if args.question:
         # Mode argumen: langsung jawab lalu exit
-        answer = run_agent(agent, args.question, verbose=verbose)
-        print(_render_cli_result(answer))
+        try:
+            answer = run_agent(agent, args.question, verbose=verbose)
+        except AgentTimeoutError:
+            print("[Timeout]: Permintaan melebihi batas waktu. Silakan coba lagi.")
+        else:
+            print(_render_cli_result(answer))
     else:
         # Mode interaktif: loop input()
         print("\nBrowsing Agent is ready... (mode interaktif)")
@@ -343,7 +364,11 @@ def main():
                     print("Terima kasih! Sampai jumpa.")
                     break
 
-                agent_answer = run_agent(agent, question=user_question, verbose=verbose)
+                try:
+                    agent_answer = run_agent(agent, question=user_question, verbose=verbose)
+                except AgentTimeoutError:
+                    print("[Timeout]: Permintaan melebihi batas waktu. Silakan coba lagi.")
+                    continue
                 print(_render_cli_result(agent_answer))
         finally:
             fetcher_cleanup()

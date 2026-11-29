@@ -7,9 +7,9 @@ import dspy
 from dspy.utils.exceptions import AdapterParseError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from agent.planner import AgentRunResult
 from agent.synthesis import SynthesisDraft, finalize_answer, inspect_citations, render_evidence
 from evals.schema import EvalCase, canonical_json, case_fingerprint, to_research_evidence
+from run_context import AgentRunResult
 
 
 @cache

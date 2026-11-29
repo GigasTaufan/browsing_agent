@@ -162,6 +162,8 @@ Quality gate wajib hijau sebelum deploy:
 ```
 uv run --no-sync ruff check . && uv run --no-sync ruff format --check . \
   && uv run --no-sync mypy . \
-  && uv run --no-sync python -m pytest tests/ -q --cov --cov-fail-under=83
+  && uv run --no-sync python -m pytest tests/ -q --cov --cov-fail-under=84
 ```
-CI (GitHub Actions / GitLab CI) menjalankan hal yang sama pada setiap push.
+CI (GitHub Actions / GitLab CI) menjalankan hal yang sama pada setiap push,
+mengunggah `coverage.xml` sebagai artifact, dan menjalankan job `eval` terpisah
+dengan grup dependency `eval` (`pytest` evaluasi + `python -m evals validate`).

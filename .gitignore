@@ -31,6 +31,8 @@ build/
 # Jupyter
 *.ipynb
 .coverage
+coverage.xml
+htmlcov/
 
 # Laporan evaluasi mengandung jawaban dan data sensitif.
 /eval-results/

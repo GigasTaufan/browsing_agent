@@ -62,6 +62,11 @@ module = [
     "gepa.*",
 ]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# T3.4: strictness bertahap pada modul inti; body fungsi tanpa anotasi ikut diperiksa.
+module = ["agent.*", "tools.*"]
+check_untyped_defs = true
 [tool.coverage.run]
 source = [
     "main",

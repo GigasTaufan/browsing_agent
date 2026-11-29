@@ -4,6 +4,7 @@
 stages:
   - quality
   - security
+  - eval
   - docker
 
 default:
@@ -28,7 +29,21 @@ quality:
     - uv run --no-sync ruff check .
     - uv run --no-sync ruff format --check .
     - uv run --no-sync mypy .
-    - uv run --no-sync python -m pytest tests/ --cov --cov-report=term-missing --cov-fail-under=83
+    - uv run --no-sync python -m pytest tests/ --cov --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=84
+  coverage: '/TOTAL\s+\d+\s+\d+\s+\d+\s+\d+\s+(\d+)%/'
+  artifacts:
+    paths:
+      - coverage.xml
+    expire_in: 14 days
+
+eval:
+  stage: eval
+  before_script:
+    - pip install --no-cache-dir uv
+  script:
+    - uv sync --locked --group eval
+    - uv run --no-sync python -m pytest tests/test_evaluation_cli.py tests/test_dspy_synthesis.py tests/test_gepa_audit.py -q
+    - uv run --no-sync python -m evals validate --dataset evals/data/synthesis_seed.jsonl
 
 security:
   stage: security

@@ -30,7 +30,35 @@ jobs:
         run: uv run --no-sync mypy .
 
       - name: Tests (pytest with coverage)
-        run: uv run --no-sync python -m pytest tests/ --cov --cov-report=term-missing --cov-fail-under=83
+        run: uv run --no-sync python -m pytest tests/ --cov --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=84
+
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
+          if-no-files-found: error
+
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies (locked, eval group)
+        run: uv sync --locked --group eval
+
+      - name: Eval tests
+        run: uv run --no-sync python -m pytest tests/test_evaluation_cli.py tests/test_dspy_synthesis.py tests/test_gepa_audit.py -q
+
+      - name: Eval validation smoke
+        run: uv run --no-sync python -m evals validate --dataset evals/data/synthesis_seed.jsonl
 
   security:
     runs-on: ubuntu-latest

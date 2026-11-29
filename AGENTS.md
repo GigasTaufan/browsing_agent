@@ -105,7 +105,7 @@ uv run python -m pytest tests/
 - **Quality gate** (wajib hijau sebelum commit):
   ```bash
   uv run --no-sync ruff check . && uv run --no-sync ruff format --check . \
-    && uv run --no-sync mypy . && uv run --no-sync python -m pytest tests/ -q --cov --cov-fail-under=83
+    && uv run --no-sync mypy . && uv run --no-sync python -m pytest tests/ -q --cov --cov-fail-under=84
   ```
 
 # Testing Instructions

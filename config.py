@@ -141,6 +141,7 @@ _require(
         "FETCH_MAX_REDIRECTS",
         "BROWSER_WAIT_TIMEOUT",
         "FETCH_MAX_CONTENT_CHARS",
+        "FETCH_MAX_RESPONSE_BYTES",
         "USER_AGENT",
         "RATE_LIMIT_PER_DOMAIN_SECONDS",
         "ROBOTS_FAIL_OPEN",
@@ -153,6 +154,7 @@ _require(
         "RATE_LIMIT_WINDOW_SECONDS",
         "MAX_CONCURRENT_AGENT_RUNS",
         "MAX_QUESTION_LENGTH",
+        "MAX_REQUEST_BYTES",
         "AGENT_REQUEST_TIMEOUT",
         "BROWSER_PAGE_LOAD_TIMEOUT",
         "MODELHUB_USER_AGENT",
@@ -263,6 +265,10 @@ BROWSER_PAGE_LOAD_TIMEOUT = _env_int("BROWSER_PAGE_LOAD_TIMEOUT")
 if BROWSER_PAGE_LOAD_TIMEOUT <= 0:
     raise ValueError("BROWSER_PAGE_LOAD_TIMEOUT harus lebih dari 0.")
 FETCH_MAX_CONTENT_CHARS = _env_int("FETCH_MAX_CONTENT_CHARS")
+# Batas byte respons di egress proxy (HTTP body dan tunnel CONNECT).
+FETCH_MAX_RESPONSE_BYTES = _env_int("FETCH_MAX_RESPONSE_BYTES")
+if FETCH_MAX_RESPONSE_BYTES <= 0:
+    raise ValueError("FETCH_MAX_RESPONSE_BYTES harus lebih dari 0.")
 # Backoff eksponensial: base ** attempt (detik).
 FETCH_BACKOFF_BASE_SECONDS = _env_float("FETCH_BACKOFF_BASE_SECONDS")
 # Halaman HTML dengan teks lebih pendek dari ini dianggap JS-heavy.
@@ -335,6 +341,9 @@ if RATE_LIMIT_BUCKET_TTL_FACTOR < 1:
     raise ValueError("RATE_LIMIT_BUCKET_TTL_FACTOR harus >= 1.")
 MAX_CONCURRENT_AGENT_RUNS = _env_int("MAX_CONCURRENT_AGENT_RUNS")
 MAX_QUESTION_LENGTH = _env_int("MAX_QUESTION_LENGTH")
+MAX_REQUEST_BYTES = _env_int("MAX_REQUEST_BYTES")
+if MAX_REQUEST_BYTES <= 0:
+    raise ValueError("MAX_REQUEST_BYTES harus lebih dari 0.")
 AGENT_REQUEST_TIMEOUT = _env_int("AGENT_REQUEST_TIMEOUT")
 if AGENT_REQUEST_TIMEOUT <= 0:
     raise ValueError("AGENT_REQUEST_TIMEOUT harus lebih dari 0.")

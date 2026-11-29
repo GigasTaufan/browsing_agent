@@ -125,8 +125,8 @@ uv run python -m pytest tests/
 - **UI key**: Frontend tidak menyimpan key; Nginx menyuntik `UI_TO_API_KEY` (ADR-0003, ADR-0009).
 - **Tool call limiting**: Per-run state ContextVar, di-reset tiap query (ADR-0001).
 - **robots.txt**: Dicek sebelum fetch; kebijakan fail-open/closed via `ROBOTS_FAIL_OPEN` (ADR-0004).
-- **Rate limiting**: Outbound per-domain delay; inbound per-API-key via Redis, fail-closed 503 (ADR-0006).
-- **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008, redirect divalidasi per hop — ADR-0011, egress proxy/DNS pinning — ADR-0012) + panjang pertanyaan (`MAX_QUESTION_LENGTH`).
+- **Rate limiting**: Outbound per-domain delay; inbound per-API-key via Redis, fail-closed 503 (ADR-0006). API menolak startup tanpa limiter (ADR-0016).
+- **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008, redirect divalidasi per hop — ADR-0011, egress proxy/DNS pinning — ADR-0012), panjang pertanyaan (`MAX_QUESTION_LENGTH`), dan batas body request (`MAX_REQUEST_BYTES`, ADR-0016).
 - **UI/metrics auth**: `UI_API_KEY` divalidasi Nginx; `/metrics` memakai bearer API key dan `/api/metrics` meneruskan `Authorization` (ADR-0013).
 - **Privasi trace**: span `browsing_agent.request` menyimpan pertanyaan dan jawaban akhir mentah di MLflow; batasi akses dan retensi sesuai kebijakan data.
 - **Safe crawling policy**: Tidak ada proxy rotation, fingerprint spoofing, CAPTCHA/paywall bypass. Dilarang keras.

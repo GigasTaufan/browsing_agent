@@ -9,6 +9,7 @@ tidak dapat mengganti target antara pengecekan dan koneksi.
 import select
 import socket
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -19,6 +20,26 @@ from policy.guardrails import BlockedTarget, resolve_url_target
 class _ProxyServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+
+def _relay_limited(
+    read: Callable[[], bytes],
+    write: Callable[[bytes], object],
+    max_bytes: int,
+) -> tuple[int, bool]:
+    """Salin read() ke write() sampai EOF atau batas byte; True jika terpotong."""
+    total = 0
+    while True:
+        chunk = read()
+        if not chunk:
+            return total, False
+        total += len(chunk)
+        if total > max_bytes:
+            allowed = max_bytes - (total - len(chunk))
+            if allowed > 0:
+                write(chunk[:allowed])
+            return total, True
+        write(chunk)
 
 
 class _ProxyHandler(BaseHTTPRequestHandler):
@@ -56,6 +77,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def _tunnel(self, upstream: socket.socket) -> None:
         peers = {self.connection: upstream, upstream: self.connection}
         sockets = [self.connection, upstream]
+        transferred = {self.connection: 0, upstream: 0}
+        limit = config.FETCH_MAX_RESPONSE_BYTES
         while True:
             readable, _, _ = select.select(sockets, [], [], config.REQUEST_TIMEOUT)
             if not readable:
@@ -67,6 +90,12 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     return
                 if not data:
                     return
+                allowed = limit - transferred[source]
+                if len(data) > allowed:
+                    if allowed > 0:
+                        peers[source].sendall(data[:allowed])
+                    return
+                transferred[source] += len(data)
                 try:
                     peers[source].sendall(data)
                 except OSError:
@@ -159,11 +188,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _relay(self, upstream: socket.socket) -> None:
         self.close_connection = True
-        while True:
-            data = upstream.recv(65536)
-            if not data:
-                break
-            self.wfile.write(data)
+        _relay_limited(
+            lambda: upstream.recv(65536),
+            self.wfile.write,
+            config.FETCH_MAX_RESPONSE_BYTES,
+        )
         self.wfile.flush()
 
     do_GET = _forward_http

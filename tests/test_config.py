@@ -21,6 +21,7 @@ _REQUIRED_VARS = [
     "FETCH_MAX_REDIRECTS",
     "BROWSER_WAIT_TIMEOUT",
     "FETCH_MAX_CONTENT_CHARS",
+    "FETCH_MAX_RESPONSE_BYTES",
     "USER_AGENT",
     "RATE_LIMIT_PER_DOMAIN_SECONDS",
     "ROBOTS_FAIL_OPEN",
@@ -33,6 +34,7 @@ _REQUIRED_VARS = [
     "RATE_LIMIT_WINDOW_SECONDS",
     "MAX_CONCURRENT_AGENT_RUNS",
     "MAX_QUESTION_LENGTH",
+    "MAX_REQUEST_BYTES",
     "AGENT_REQUEST_TIMEOUT",
     "BROWSER_PAGE_LOAD_TIMEOUT",
     "MODELHUB_USER_AGENT",
@@ -465,6 +467,14 @@ def test_timeout_values_parsed(monkeypatch):
 
 @pytest.mark.parametrize("name", ["AGENT_REQUEST_TIMEOUT", "BROWSER_PAGE_LOAD_TIMEOUT"])
 def test_nonpositive_timeout_rejected(monkeypatch, name):
+    monkeypatch.setenv(name, "0")
+
+    with pytest.raises(ValueError, match=name):
+        importlib.reload(config)
+
+
+@pytest.mark.parametrize("name", ["FETCH_MAX_RESPONSE_BYTES", "MAX_REQUEST_BYTES"])
+def test_nonpositive_size_limit_rejected(monkeypatch, name):
     monkeypatch.setenv(name, "0")
 
     with pytest.raises(ValueError, match=name):

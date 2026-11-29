@@ -115,8 +115,10 @@ def api_client(monkeypatch):
         factory_calls.append(True)
         return agent
 
+    limiter = StubLimiter(RateLimitDecision.ALLOWED)
     with TestClient(
-        create_app(agent_factory=agent_factory), raise_server_exceptions=False
+        create_app(agent_factory=agent_factory, rate_limiter=limiter),
+        raise_server_exceptions=False,
     ) as client:
         yield client, agent, factory_calls
 
@@ -339,7 +341,11 @@ def test_late_llm_failure_returns_504_and_releases_semaphore(monkeypatch):
     agent = SlowTimeoutAgent()
 
     with TestClient(
-        create_app(agent_factory=lambda: agent), raise_server_exceptions=False
+        create_app(
+            agent_factory=lambda: agent,
+            rate_limiter=StubLimiter(RateLimitDecision.ALLOWED),
+        ),
+        raise_server_exceptions=False,
     ) as client:
         response = client.post(
             "/api/v1/ask",
@@ -381,13 +387,21 @@ def test_health_check_is_public_and_does_not_expose_configuration(api_client):
     assert API_KEY not in response.text
 
 
-def test_readyz_ok_without_limiter(api_client):
+def test_readyz_ready_with_limiter_without_ping(api_client):
     client, _, _ = api_client
 
     response = client.get("/readyz")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ready"}
+
+
+def test_create_app_requires_rate_limiter(monkeypatch):
+    monkeypatch.setattr(config, "RATE_LIMIT_REDIS_URL", None)
+
+    with pytest.raises(RuntimeError, match="RATE_LIMIT_REDIS_URL wajib"):
+        with TestClient(create_app(agent_factory=lambda: StubAgent())):
+            pass
 
 
 @pytest.mark.parametrize("healthy, status", [(True, 200), (False, 503)])
@@ -412,11 +426,31 @@ def test_agent_is_created_once_and_fetcher_is_cleaned_at_shutdown(monkeypatch):
     cleanup = Mock()
     monkeypatch.setattr("api.fetcher_cleanup", cleanup)
 
-    with TestClient(create_app(agent_factory=factory)):
+    with TestClient(
+        create_app(
+            agent_factory=factory,
+            rate_limiter=StubLimiter(RateLimitDecision.ALLOWED),
+        )
+    ):
         assert factory.call_count == 1
 
     assert factory.call_count == 1
     cleanup.assert_called_once_with()
+
+
+def test_oversized_request_body_returns_413(api_client):
+    client, agent, _ = api_client
+
+    response = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": "x" * 20000},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "request_too_large"
+    _assert_request_id(response)
+    assert agent.calls == []
 
 
 def test_overlong_question_is_rejected(api_client, monkeypatch):
@@ -485,7 +519,12 @@ def test_concurrency_cap_returns_429_when_exhausted(monkeypatch):
     monkeypatch.setattr(config, "RATE_LIMIT_REDIS_URL", None)
     monkeypatch.setattr(config, "MAX_CONCURRENT_AGENT_RUNS", 1)
 
-    with TestClient(create_app(agent_factory=lambda: StubAgent())) as client:
+    with TestClient(
+        create_app(
+            agent_factory=lambda: StubAgent(),
+            rate_limiter=StubLimiter(RateLimitDecision.ALLOWED),
+        )
+    ) as client:
         semaphore = client.app.state.concurrency_semaphore
         assert semaphore.acquire(blocking=False)
 

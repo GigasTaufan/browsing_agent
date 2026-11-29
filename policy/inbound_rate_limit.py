@@ -89,7 +89,8 @@ class RedisRateLimiter:
 
 def build_rate_limiter():
     """
-    Bangun RedisRateLimiter dari config; return None jika dinonaktifkan (dev/CLI).
+    Bangun RedisRateLimiter dari config; return None jika URL kosong.
+    API menolak startup tanpa limiter (ADR-0016); CLI tidak memakai builder ini.
     Timeout socket pendek agar fail-closed cepat saat Redis down.
     """
     if not config.RATE_LIMIT_REDIS_URL:

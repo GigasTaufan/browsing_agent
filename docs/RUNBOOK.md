@@ -85,6 +85,11 @@ Aksi: set `SEARCH_PROVIDER=searxng` di `.env` (atau biarkan fallback aktif —
 `SEARCH_FALLBACK_ENABLED` di `.env`, template true). Verifikasi SearXNG:
 `docker compose exec -T api python -c "import urllib.request; print(urllib.request.urlopen('http://searxng:8080/search?q=test&format=json', timeout=5).read(200).decode())"`.
 
+### 413 request_too_large
+Gejala: `POST /api/v1/ask` membalas **413** `request_too_large` atau Nginx menolak
+body sebelum API. Aksi: kecilkan payload; batas API `MAX_REQUEST_BYTES` (default
+16384 byte) dan Nginx `client_max_body_size 16k` harus selaras.
+
 ### Redis down
 Gejala: `rate_limit.redis_error` di log; `POST /api/v1/ask` membalas **503**
 `dependency_unavailable` (fail-closed, ADR-0006). `/healthz` tetap 200, tetapi

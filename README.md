@@ -164,6 +164,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `BROWSER_WAIT_TIMEOUT` | `10` | Timeout explicit wait Selenium (detik) |
 | `BROWSER_PAGE_LOAD_TIMEOUT` | `30` | Batas page load/script Selenium (detik), di-clamp ke sisa deadline |
 | `FETCH_MAX_CONTENT_CHARS` | `3000` | Maksimum karakter konten yang dikirim ke LLM per halaman |
+| `FETCH_MAX_RESPONSE_BYTES` | `2000000` | Batas byte respons di egress proxy (HTTP body dan tunnel CONNECT); lebih = dipotong |
 | `FETCH_BACKOFF_BASE_SECONDS` | `2.0` | Basis backoff eksponensial retry HTTP (`base ** attempt`) |
 | `BROWSER_JS_HEAVY_MIN_CHARS` | `500` | Ambang teks HTML untuk memicu fallback Selenium |
 | `FETCH_MAX_HEADINGS` | `5` | Jumlah heading yang disertakan dalam konteks LLM |
@@ -176,7 +177,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `GUARDRAIL_BLOCKED_PATH_SEGMENTS` | `login,signin,auth,admin` | Segmen path yang ditolak |
 | `EVIDENCE_HASH_CHARS` | `500` | Jumlah karakter main_text untuk hash dedup evidence |
 | `EVIDENCE_SNIPPET_CHARS` | `300` | Panjang snippet pada citation/evidence |
-| `RATE_LIMIT_REDIS_URL` | `redis://redis:6379/0` | URL Redis untuk rate limit per API key (wajib di `.env` untuk Compose); kosong = nonaktif khusus dev/CLI; Redis down = 503 |
+| `RATE_LIMIT_REDIS_URL` | `redis://redis:6379/0` | URL Redis untuk rate limit per API key; wajib untuk API (startup gagal bila kosong); Redis down = 503 |
 | `RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | Maksimum request per API key per menit |
 | `RATE_LIMIT_REDIS_TIMEOUT` | `1.0` | Timeout socket Redis (detik) |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Ukuran window fixed-window rate limit (detik) |
@@ -186,6 +187,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `MAX_CONCURRENT_AGENT_RUNS` | `4` | Maksimum agent yang berjalan konkuren; sisanya ditolak 429 |
 | `AGENT_REQUEST_TIMEOUT` | `120` | Deadline total satu request agent (detik); Nginx memakai 190s |
 | `MAX_QUESTION_LENGTH` | `2000` | Panjang maksimum pertanyaan (karakter) |
+| `MAX_REQUEST_BYTES` | `16384` | Batas `Content-Length` request API (byte); Nginx `client_max_body_size` 16k |
 | `NGINX_PORT` | `8080` | Port host untuk Nginx (Compose); wajib di `.env` |
 | `EVAL_TEMPERATURE` | `0` | Temperature evaluasi offline |
 | `EVAL_LLM_MAX_RETRIES` | `0` | Retry LLM evaluasi (harus 0) |

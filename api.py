@@ -147,7 +147,11 @@ def create_app(
     agent_factory: Callable[[], object] | None = None,
     rate_limiter: RateLimiterProtocol | None = None,
 ) -> FastAPI:
-    """Create the API app; its agent factory runs once for each app lifespan."""
+    """Create the API app; its agent factory runs once for each app lifespan.
+
+    API selalu membutuhkan inbound rate limiter: tanpa `rate_limiter` eksplisit,
+    `RATE_LIMIT_REDIS_URL` wajib diisi atau startup gagal (fail-closed).
+    """
     factory = agent_factory or _default_agent_factory
 
     @asynccontextmanager
@@ -158,6 +162,10 @@ def create_app(
         if limiter is None:
             limiter = build_rate_limiter()
             owns_limiter = limiter is not None
+        if limiter is None:
+            raise RuntimeError(
+                "RATE_LIMIT_REDIS_URL wajib untuk API; inbound rate limit tidak boleh nonaktif."
+            )
         app.state.rate_limiter = limiter
         app.state.concurrency_semaphore = threading.BoundedSemaphore(
             config.MAX_CONCURRENT_AGENT_RUNS
@@ -182,6 +190,25 @@ def create_app(
         request.state.request_id = request_id
         token = _request_id.set(request_id)
         try:
+            content_length = request.headers.get("content-length")
+            if content_length is not None:
+                try:
+                    length = int(content_length)
+                except ValueError:
+                    length = 0
+                if length > config.MAX_REQUEST_BYTES:
+                    response = _finish(
+                        app.state,
+                        "request_too_large",
+                        time.monotonic(),
+                        status_code=413,
+                        body=_error(
+                            "request_too_large",
+                            f"Body request terlalu besar (maksimal {config.MAX_REQUEST_BYTES} byte).",
+                        ),
+                    )
+                    response.headers["X-Request-ID"] = request_id
+                    return response
             response = await call_next(request)
             response.headers["X-Request-ID"] = request_id
             return response

@@ -199,3 +199,25 @@ def test_http_fetcher_uses_real_proxy(tmp_path, monkeypatch):
     assert content_type == "text/plain"
     assert text == "pinned-body"
     assert len(calls) == 1
+
+
+def test_relay_limited_writes_exactly_cap_and_reports_truncation():
+    chunks = iter([b"a" * 60, b"b" * 60, b""])
+    written: list[bytes] = []
+
+    total, capped = egress._relay_limited(lambda: next(chunks), written.append, 100)
+
+    assert total == 120
+    assert capped is True
+    assert b"".join(written) == b"a" * 60 + b"b" * 40
+
+
+def test_relay_limited_passes_through_under_cap():
+    chunks = iter([b"a" * 40, b"b" * 40, b""])
+    written: list[bytes] = []
+
+    total, capped = egress._relay_limited(lambda: next(chunks), written.append, 100)
+
+    assert total == 80
+    assert capped is False
+    assert b"".join(written) == b"a" * 40 + b"b" * 40

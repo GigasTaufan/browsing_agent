@@ -70,6 +70,12 @@ def test_readiness_proxies_api_health_instead_of_static_ok():
     assert "return 200" not in ready
 
 
+def test_request_body_limit_matches_api_cap():
+    config = NGINX_TEMPLATE.read_text(encoding="utf-8")
+
+    assert "client_max_body_size 16k;" in config
+
+
 def test_upstream_dns_is_reresolved_at_runtime():
     """Resolver + variable upstream agar rebuild api tidak menyebabkan 502 stale IP."""
     config = NGINX_TEMPLATE.read_text(encoding="utf-8")

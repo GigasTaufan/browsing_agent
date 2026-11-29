@@ -15,6 +15,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - `/metrics` memerlukan bearer API key; `/api/metrics` meneruskan `Authorization` (ADR-0013).
 - `/readyz` memeriksa Redis; `/healthz/ready` dan healthcheck API memakai endpoint itu (ADR-0015).
 - `X-Request-ID` disertakan pada respons; `api.request`/`api.error` mencatat `request_id` (ADR-0015).
+- API menolak startup tanpa inbound rate limiter (`RATE_LIMIT_REDIS_URL`); request >`MAX_REQUEST_BYTES` ditolak 413, dan egress proxy memotong respons >`FETCH_MAX_RESPONSE_BYTES` (ADR-0016).
 - Compose menambahkan init, healthcheck Redis/SearXNG, dependency API→Redis, log rotation, dan mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
 - Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
 
@@ -23,6 +24,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - **BREAKING**: `FETCH_MAX_REDIRECTS` wajib di `.env` (referensi 5); secret lama yang pendek harus dirotasi.
 - **BREAKING**: pengguna UI harus memasukkan `UI_API_KEY` di form; scraper metrics harus mengirim bearer key. `UI_API_KEY`/`UI_TO_API_KEY` dibatasi ke karakter Nginx-safe.
 - **BREAKING**: `AGENT_REQUEST_TIMEOUT` (120) dan `BROWSER_PAGE_LOAD_TIMEOUT` (30) wajib; request yang melewati deadline menerima 504 `request_timeout`, Nginx menunggu 190 detik, dan page/script Selenium dibatasi. Agent API/CLI tidak memakai retry SDK LLM; `LLM_MAX_RETRIES` hanya untuk pemanggil non-agent.
+- **BREAKING**: `MAX_REQUEST_BYTES` (16384) dan `FETCH_MAX_RESPONSE_BYTES` (2000000) wajib; API tanpa `RATE_LIMIT_REDIS_URL` gagal startup (ADR-0016).
 
 ## [2.0.0] - 2026-11-28
 

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import config
+from agent.planner import AgentTimeoutError
 from api import create_app
 from policy.inbound_rate_limit import RateLimitDecision
 from tests.research_helpers import research_decision
@@ -166,6 +167,27 @@ def test_agent_failure_returns_generic_500_envelope(api_client):
         'browsing_agent_requests_total{outcome="error"} 1'
         in client.get("/metrics", headers={"Authorization": f"Bearer {API_KEY}"}).text
     )
+
+
+def test_agent_timeout_returns_504(api_client):
+    client, agent, _ = api_client
+    agent.error = AgentTimeoutError("deadline")
+
+    response = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": "Question"},
+    )
+
+    assert response.status_code == 504
+    assert response.json() == {
+        "error": {
+            "code": "request_timeout",
+            "message": "Permintaan melebihi batas waktu.",
+        }
+    }
+    metrics = client.get("/metrics", headers={"Authorization": f"Bearer {API_KEY}"}).text
+    assert 'browsing_agent_requests_total{outcome="timeout"} 1' in metrics
 
 
 def test_health_check_is_public_and_does_not_expose_configuration(api_client):

@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 import config
 import oplog
+from agent.planner import AgentTimeoutError
 from main import build_system_prompt, define_agent, load_llm, run_agent, setup_tracing
 from policy.inbound_rate_limit import (
     RateLimitDecision,
@@ -271,6 +272,15 @@ def create_app(
             )
         try:
             result = await run_in_threadpool(run_agent, state.agent, payload.question)
+        except AgentTimeoutError:
+            return _rejected(
+                state,
+                "timeout",
+                504,
+                "request_timeout",
+                "Permintaan melebihi batas waktu.",
+                started,
+            )
         except Exception:
             # Handler 500 global tidak tahu outcome; catat agar error agent terlihat di metrik.
             _finish(state, "error", started, status_code=500, body={})

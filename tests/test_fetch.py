@@ -1,6 +1,7 @@
 """Regresi batas URL dan pemilihan fallback browser tanpa akses jaringan."""
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -9,7 +10,7 @@ import httpx
 import pytest
 
 import config
-from agent.planner import AgentRunState, get_run_state
+from agent.planner import AgentRunState, AgentTimeoutError, get_run_state
 from tools import fetch
 
 
@@ -33,12 +34,12 @@ def test_url_limit_blocks_network_and_resets(fetcher):
     result = fetch.browse_tool.invoke({"url": "https://example.com/b"})
     assert "[URL Limit]" in result
     fetch.is_url_allowed.assert_not_called()
-    fetcher.fetch.assert_called_once_with("https://example.com/a")
+    fetcher.fetch.assert_called_once_with("https://example.com/a", timeout=None)
 
     with AgentRunState():
         result = fetch.browse_tool.invoke({"url": "https://example.com/b"})
         assert "Artikel uji" in result
-        fetcher.fetch.assert_called_with("https://example.com/b")
+        fetcher.fetch.assert_called_with("https://example.com/b", timeout=None)
 
 
 def test_failed_fetch_counts_but_same_url_can_retry(fetcher):
@@ -240,6 +241,8 @@ def test_browser_uses_preinstalled_chromedriver_without_download(monkeypatch):
     service_factory.assert_called_once_with("/usr/bin/chromedriver")
     assert chrome_factory.call_args.kwargs["service"] is service
     assert chrome_factory.call_args.kwargs["options"].binary_location == "/usr/bin/chromium"
+    driver.set_page_load_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)
+    driver.set_script_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)
     driver_manager.assert_not_called()
 
 
@@ -428,7 +431,7 @@ def test_final_url_is_read_while_fetcher_lock_is_held(fetcher, monkeypatch):
     class LockAwareFetcher:
         max_retries = 1
 
-        def fetch(self, url):
+        def fetch(self, url, timeout=None):
             return 200, "text/html", "<body>short</body>"
 
         @property
@@ -550,3 +553,52 @@ def test_get_http_fetcher_fails_closed_when_proxy_start_fails(monkeypatch):
 
     assert fetch._http_fetcher is None
     assert fetch._egress_proxy is None
+
+
+def test_fetch_uses_remaining_timeout():
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = Mock()
+    fetcher.client.get.return_value = _ok_response("https://example.com/")
+
+    status, _content_type, _text = fetcher.fetch("https://example.com/", timeout=5)
+
+    assert status == 200
+    call_timeout = fetcher.client.get.call_args.kwargs["timeout"]
+    assert 0 < call_timeout <= 5
+
+
+def test_fetch_rejects_expired_deadline():
+    fetcher = fetch.HttpFetcher()
+    fetcher.client.close()
+    fetcher.client = Mock()
+
+    with pytest.raises(AgentTimeoutError):
+        fetcher.fetch("https://example.com/", timeout=0)
+
+    fetcher.client.get.assert_not_called()
+
+
+def test_browse_tool_stops_before_network_when_deadline_expired(fetcher):
+    with AgentRunState(deadline=time.monotonic() - 1):
+        with pytest.raises(AgentTimeoutError):
+            fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+    fetcher.fetch.assert_not_called()
+
+
+def test_browser_fallback_sets_page_and_script_timeouts(fetcher, monkeypatch):
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
+    fetcher.fetch.return_value = (200, "text/html", "<body>short</body>")
+    fetcher.last_url = "https://final.example/page"
+    driver = Mock()
+    driver.current_url = "https://final.example/page"
+    driver.find_element.return_value = SimpleNamespace(text="Browser article")
+    monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+
+    result = fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+    assert "Browser article" in result
+    driver.set_page_load_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)
+    driver.set_script_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)

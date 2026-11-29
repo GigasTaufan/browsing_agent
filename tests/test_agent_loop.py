@@ -44,7 +44,7 @@ def sources(monkeypatch):
     return search, fetcher
 
 
-def fetch_unique(url):
+def fetch_unique(url, timeout=None):
     return (
         200,
         "text/html",

@@ -108,10 +108,17 @@ Aksi: tracing bersifat non-fatal — agent tetap jalan. Cek konektivitas
 - `rate_limited`: key tersebut mencapai `RATE_LIMIT_REQUESTS_PER_MINUTE` (default 10/menit) — naikkan limit di `.env` jika perlu.
 - `server_busy`: konkurensi penuh (`MAX_CONCURRENT_AGENT_RUNS`, default 4) — naikkan hanya jika resource memadai (setiap run memakai Chrome/LLM call).
 
+### 504 request_timeout
+Gejala: API membalas `504` `request_timeout` setelah deadline `AGENT_REQUEST_TIMEOUT` (120 detik);
+Nginx menunggu hingga 190 detik.
+Aksi: cek LLM/fetch yang lambat; naikkan deadline hanya jika resource memadai,
+lalu selaraskan `proxy_read_timeout`/`proxy_send_timeout` Nginx (ADR-0014).
+
 ### Selenium/Chrome di container
 Gejala: fallback browser gagal; `[Browser Fetcher]` error.
 Aksi: pastikan image api di-build dari Dockerfile terbaru (chromium + chromedriver
 pre-installed). Fallback browser hanya untuk halaman JS-heavy — mayoritas fetch via HTTP.
+`BROWSER_PAGE_LOAD_TIMEOUT` (30 detik) membatasi page load/script dan di-clamp ke sisa deadline.
 
 ### Egress proxy gagal
 Gejala: fetch/browser gagal atau API membalas 500; LLM/SearXNG/MLflow tetap berjalan.

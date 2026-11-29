@@ -1,6 +1,7 @@
 """Riset adaptif dengan LLM scripted dan batas jaringan di-stub."""
 
 import json
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -8,6 +9,8 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage
 
 import config
+from agent.planner import AgentRunState, AgentTimeoutError
+from agent.research import collect_evidence
 from main import build_system_prompt, define_agent, run_agent
 from tools import fetch as fetch_module
 from tools import search as search_module
@@ -35,7 +38,7 @@ def web(monkeypatch):
     monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url: True)
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
-    fetcher.fetch.side_effect = lambda url: (
+    fetcher.fetch.side_effect = lambda url, timeout=None: (
         200,
         "text/html",
         f"<title>{url}</title><body>SIP Trunk tersedia di Indonesia. Sumber: {url}.</body>",
@@ -164,3 +167,12 @@ def test_follow_up_search_stops_at_existing_budget(web, monkeypatch):
     assert result.citations == []
     search.assert_called_once()
     web.fetch.assert_not_called()
+
+
+def test_collect_evidence_stops_when_deadline_expired():
+    agent = Mock()
+    with AgentRunState(deadline=time.monotonic() - 1):
+        with pytest.raises(AgentTimeoutError):
+            collect_evidence(agent, "SIP trunk?")
+
+    agent.invoke.assert_not_called()

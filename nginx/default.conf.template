@@ -35,6 +35,9 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Authorization $http_authorization;
+        # Deadline agent 120s + satu LLM call 60s + margin.
+        proxy_read_timeout 190s;
+        proxy_send_timeout 190s;
     }
 
     # Metrik operasional (ADR-0010); jaringan intranet.
@@ -58,6 +61,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Authorization "Bearer ${UI_TO_API_KEY}";
+        proxy_read_timeout 190s;
+        proxy_send_timeout 190s;
     }
 
     location / {

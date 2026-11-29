@@ -19,6 +19,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 
 - **BREAKING**: `FETCH_MAX_REDIRECTS` wajib di `.env` (referensi 5); secret lama yang pendek harus dirotasi.
 - **BREAKING**: pengguna UI harus memasukkan `UI_API_KEY` di form; scraper metrics harus mengirim bearer key. `UI_API_KEY`/`UI_TO_API_KEY` dibatasi ke karakter Nginx-safe.
+- **BREAKING**: `AGENT_REQUEST_TIMEOUT` (120) dan `BROWSER_PAGE_LOAD_TIMEOUT` (30) wajib; request yang melewati deadline menerima 504 `request_timeout`, Nginx menunggu 190 detik, dan page/script Selenium dibatasi.
 
 ## [2.0.0] - 2026-11-28
 

@@ -31,6 +31,8 @@ def test_caller_ingress_forwards_auth_header_to_api():
 
     assert "proxy_pass $api_upstream;" in caller
     assert "proxy_set_header Authorization $http_authorization;" in caller
+    assert "proxy_read_timeout 190s;" in caller
+    assert "proxy_send_timeout 190s;" in caller
 
 
 def test_ui_ingress_uses_server_key_and_never_serves_it_to_browser():
@@ -45,6 +47,8 @@ def test_ui_ingress_uses_server_key_and_never_serves_it_to_browser():
     assert 'if ($http_authorization != "Bearer ${UI_API_KEY}") {' in ui
     assert "return 401" in ui
     assert 'proxy_set_header Authorization "Bearer ${UI_TO_API_KEY}";' in ui
+    assert "proxy_read_timeout 190s;" in ui
+    assert "proxy_send_timeout 190s;" in ui
     for asset in (FRONTEND / "index.html", FRONTEND / "app.js"):
         assert "UI_API_KEY" not in asset.read_text(encoding="utf-8")
 

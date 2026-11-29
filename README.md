@@ -162,6 +162,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `FETCH_MAX_RETRIES` | `3` | Retry fetch HTTP dengan exponential backoff |
 | `FETCH_MAX_REDIRECTS` | `5` | Maksimum redirect HTTP/robots yang divalidasi per fetch |
 | `BROWSER_WAIT_TIMEOUT` | `10` | Timeout explicit wait Selenium (detik) |
+| `BROWSER_PAGE_LOAD_TIMEOUT` | `30` | Batas page load/script Selenium (detik), di-clamp ke sisa deadline |
 | `FETCH_MAX_CONTENT_CHARS` | `3000` | Maksimum karakter konten yang dikirim ke LLM per halaman |
 | `FETCH_BACKOFF_BASE_SECONDS` | `2.0` | Basis backoff eksponensial retry HTTP (`base ** attempt`) |
 | `BROWSER_JS_HEAVY_MIN_CHARS` | `500` | Ambang teks HTML untuk memicu fallback Selenium |
@@ -183,6 +184,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `RATE_LIMIT_KEY_HASH_CHARS` | `16` | Panjang hash identitas API key di Redis |
 | `RATE_LIMIT_BUCKET_TTL_FACTOR` | `2` | TTL bucket = `window * faktor` |
 | `MAX_CONCURRENT_AGENT_RUNS` | `4` | Maksimum agent yang berjalan konkuren; sisanya ditolak 429 |
+| `AGENT_REQUEST_TIMEOUT` | `120` | Deadline total satu request agent (detik); Nginx memakai 190s |
 | `MAX_QUESTION_LENGTH` | `2000` | Panjang maksimum pertanyaan (karakter) |
 | `NGINX_PORT` | `8080` | Port host untuk Nginx (Compose); wajib di `.env` |
 | `EVAL_TEMPERATURE` | `0` | Temperature evaluasi offline |
@@ -219,7 +221,7 @@ curl --fail-with-body -X POST http://localhost:8080/api/v1/ask \
   -d '{"question":"Apa perkembangan terbaru energi surya?"}'
 ```
 
-Sukses menghasilkan JSON berisi `answer` dan `citations` (array citation dengan `id`, `url`, dan `snippet`). Key hilang/tidak sah menghasilkan HTTP `401`; pertanyaan kosong/terlalu panjang menghasilkan HTTP `422`; melewati rate limit HTTP `429` (`rate_limited` / `server_busy`); Redis tidak terjangkau HTTP `503` (`dependency_unavailable`, fail-closed — ADR-0006). Respons kegagalan agent menggunakan HTTP `500` dengan envelope `{"error":{"code":"internal_error","message":"Terjadi kesalahan internal."}}`. Endpoint health publik Nginx: `/healthz` (Nginx hidup) dan `/healthz/ready` (200 hanya jika API hidup). Metrik `/api/metrics` memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS` dan menyediakan `browsing_agent_requests_total{outcome}` serta ringkasan durasi (ADR-0010, ADR-0013):
+Sukses menghasilkan JSON berisi `answer` dan `citations` (array citation dengan `id`, `url`, dan `snippet`). Key hilang/tidak sah menghasilkan HTTP `401`; pertanyaan kosong/terlalu panjang menghasilkan HTTP `422`; melewati rate limit HTTP `429` (`rate_limited` / `server_busy`); Redis tidak terjangkau HTTP `503` (`dependency_unavailable`, fail-closed — ADR-0006); melewati deadline agent HTTP `504` (`request_timeout`, ADR-0014). Respons kegagalan agent menggunakan HTTP `500` dengan envelope `{"error":{"code":"internal_error","message":"Terjadi kesalahan internal."}}`. Endpoint health publik Nginx: `/healthz` (Nginx hidup) dan `/healthz/ready` (200 hanya jika API hidup). Metrik `/api/metrics` memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS` dan menyediakan `browsing_agent_requests_total{outcome}` serta ringkasan durasi (ADR-0010, ADR-0013):
 
 ```bash
 curl --fail-with-body http://localhost:8080/api/metrics \

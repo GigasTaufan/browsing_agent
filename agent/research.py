@@ -104,7 +104,9 @@ def collect_evidence(agent, question: str) -> list[ResearchEvidence]:
     state = get_run_state()
     if state is None:
         raise ResearchError("Riset harus berjalan di dalam AgentRunState.")
+    state.check_deadline()
     plan = _decide(agent, "research_plan", {"question": question}, ResearchPlan)
+    state.check_deadline()
     queries: deque[str] = deque()
     queued: set[str] = set()
 
@@ -124,6 +126,7 @@ def collect_evidence(agent, question: str) -> list[ResearchEvidence]:
     evidence: list[ResearchEvidence] = []
     context = {"question": question, "goal": plan.goal, "constraints": plan.constraints}
     while queries or candidates:
+        state.check_deadline()
         if len(state.urls_fetched) >= config.MAX_URLS_PER_QUERY:
             break
         if state.tool_calls["browse_tool"] >= config.MAX_TOOL_CALLS:
@@ -139,6 +142,7 @@ def collect_evidence(agent, question: str) -> list[ResearchEvidence]:
                 results = []
             results = [item for item in results if urldefrag(item.url)[0] not in visited]
             if results:
+                state.check_deadline()
                 selection = _decide(
                     agent,
                     "research_select",
@@ -169,10 +173,12 @@ def collect_evidence(agent, question: str) -> list[ResearchEvidence]:
             visited.add(url)
             domains.add(urlparse(url).hostname or "")
             before = len(state.evidence_store.items)
+            state.check_deadline()
             text = browse_tool.invoke({"url": url})
             if len(state.evidence_store.items) > before:
                 evidence.append(ResearchEvidence(state.evidence_store.items[-1], text))
 
+        state.check_deadline()
         review = _decide(
             agent,
             "research_review",

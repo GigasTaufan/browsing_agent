@@ -33,6 +33,8 @@ _REQUIRED_VARS = [
     "RATE_LIMIT_WINDOW_SECONDS",
     "MAX_CONCURRENT_AGENT_RUNS",
     "MAX_QUESTION_LENGTH",
+    "AGENT_REQUEST_TIMEOUT",
+    "BROWSER_PAGE_LOAD_TIMEOUT",
     "MODELHUB_USER_AGENT",
     "SEARCH_TRUSTED_DOMAINS",
     "SEARCH_TRUSTED_SCORE",
@@ -449,3 +451,21 @@ def test_ui_key_accepts_base64_characters(monkeypatch):
     reloaded = importlib.reload(config)
 
     assert reloaded.UI_API_KEY == base64_key
+
+
+def test_timeout_values_parsed(monkeypatch):
+    monkeypatch.setenv("AGENT_REQUEST_TIMEOUT", "120")
+    monkeypatch.setenv("BROWSER_PAGE_LOAD_TIMEOUT", "30")
+
+    reloaded = importlib.reload(config)
+
+    assert reloaded.AGENT_REQUEST_TIMEOUT == 120
+    assert reloaded.BROWSER_PAGE_LOAD_TIMEOUT == 30
+
+
+@pytest.mark.parametrize("name", ["AGENT_REQUEST_TIMEOUT", "BROWSER_PAGE_LOAD_TIMEOUT"])
+def test_nonpositive_timeout_rejected(monkeypatch, name):
+    monkeypatch.setenv(name, "0")
+
+    with pytest.raises(ValueError, match=name):
+        importlib.reload(config)

@@ -505,13 +505,8 @@ Acceptance criteria rilis 2.0.0 (quality gate CI pada commit rilis):
 
 ## 12. Known Issues (Audit 2026-11-28)
 
-Temuan berikut masih terbuka dan dilacak pada roadmap ADLC M1–M2. Jangan mengekspos
-stack ke jaringan tidak tepercaya sebelum M1 selesai.
-
-| ID | Severity | Isu | Target |
-|---|---|---|---|
-| REL-01 | High | Budget retry fetch + LLM dapat melebihi timeout proxy 60 detik | M2 |
-| REL-03 | High | `driver.get` tidak memiliki page-load timeout | M2 |
+Seluruh temuan High/Critical audit 2026-11-28 sudah ditutup pada M1 A–D. Tidak ada
+temuan High/Critical terbuka; sisa pekerjaan adalah reliability/ops backlog.
 
 **Ditutup di M1-A:** SEC-02 (placeholder/secret lemah ditolak saat startup) dan
 redirect HTTP/robots (validasi per hop, final-URL browser preflight).
@@ -522,5 +517,9 @@ autentikasi di `127.0.0.1`.
 
 **Ditutup di M1-C:** SEC-03 (UI key divalidasi Nginx) dan proteksi metrics
 (bearer API key; `/healthz` tetap publik).
+
+**Ditutup di M1-D:** REL-01 (deadline request 120 detik, Nginx 190 detik,
+respons 504 `request_timeout`) dan REL-03 (`BROWSER_PAGE_LOAD_TIMEOUT` 30 detik
+untuk page/script).
 
 SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

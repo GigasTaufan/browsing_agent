@@ -21,6 +21,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 
 import config
 from agent.planner import (
+    AgentTimeoutError,
     ToolLimitReached,
     block_domain_for_run,
     check_and_increment,
@@ -75,7 +76,10 @@ def _get_browser() -> webdriver.Chrome:
             service = Service(chromedriver_path)
         else:
             service = Service(ChromeDriverManager().install())
-        _browser_instance = webdriver.Chrome(service=service, options=chrome_options)
+        driver = webdriver.Chrome(service=service, options=chrome_options)
+        driver.set_page_load_timeout(config.BROWSER_PAGE_LOAD_TIMEOUT)
+        driver.set_script_timeout(config.BROWSER_PAGE_LOAD_TIMEOUT)
+        _browser_instance = driver
     return _browser_instance
 
 
@@ -106,19 +110,27 @@ class HttpFetcher:
         self.max_redirects = config.FETCH_MAX_REDIRECTS
         self.last_url: str | None = None
 
-    def fetch(self, url: str) -> tuple[int, str, str]:
+    def fetch(self, url: str, timeout: float | None = None) -> tuple[int, str, str]:
         """
         Fetch URL via HTTP.
 
         Returns:
             (status_code, content_type, content_text)
         """
+        deadline = None if timeout is None else time.monotonic() + timeout
         self.last_url = None
         for attempt in range(1, self.max_retries + 1):
             current = url
             try:
                 for hop in range(self.max_redirects + 1):
-                    response = self.client.get(current)
+                    if deadline is None:
+                        request_timeout: float = config.REQUEST_TIMEOUT
+                    else:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise AgentTimeoutError("Batas waktu request telah tercapai.")
+                        request_timeout = min(config.REQUEST_TIMEOUT, remaining)
+                    response = self.client.get(current, timeout=request_timeout)
                     content_type = response.headers.get("content-type", "").lower()
                     if response.is_redirect:
                         location = response.headers.get("location")
@@ -139,11 +151,20 @@ class HttpFetcher:
                     self.last_url = str(response.url)
                     return response.status_code, content_type, response.text
 
+            except AgentTimeoutError:
+                raise
+
             except RedirectBlockedError:
                 raise
 
             except (httpx.TimeoutException, httpx.ConnectError) as e:
-                wait = config.FETCH_BACKOFF_BASE_SECONDS**attempt
+                if deadline is None:
+                    wait = config.FETCH_BACKOFF_BASE_SECONDS**attempt
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise AgentTimeoutError("Batas waktu request telah tercapai.") from e
+                    wait = min(config.FETCH_BACKOFF_BASE_SECONDS**attempt, remaining)
                 print(
                     f"[HTTP Fetch]: Retry {attempt}/{self.max_retries} untuk {url} (error: {e}). Menunggu {wait}s..."
                 )
@@ -239,6 +260,10 @@ def browse_tool(url: str) -> str:
     if is_domain_blocked_for_run(url):
         return "[Browser Tool]: Domain ini sudah diblokir untuk query ini (403/429 sebelumnya)."
 
+    state = get_run_state()
+    if state is not None:
+        state.check_deadline()
+
     # 2) Tool limit check
     try:
         check_and_increment("browse_tool", config.MAX_TOOL_CALLS)
@@ -246,7 +271,6 @@ def browse_tool(url: str) -> str:
         return str(e)
 
     # Batasi URL unik sebelum akses jaringan, termasuk pengecekan robots.txt.
-    state = get_run_state()
     if state is not None and url not in state.urls_fetched:
         if len(state.urls_fetched) >= config.MAX_URLS_PER_QUERY:
             return (
@@ -270,7 +294,8 @@ def browse_tool(url: str) -> str:
     try:
         with _fetcher_lock:
             fetcher = _get_http_fetcher()
-            status, content_type, html = fetcher.fetch(url)
+            remaining = state.remaining_seconds() if state is not None else None
+            status, content_type, html = fetcher.fetch(url, timeout=remaining)
             fetched_url = fetcher.last_url
     except RedirectBlockedError as e:
         return str(e)
@@ -302,15 +327,25 @@ def browse_tool(url: str) -> str:
         blocked, reason = is_url_blocked(final_url)
         if blocked:
             return reason
+        if state is not None:
+            state.check_deadline()
+        remaining = state.remaining_seconds() if state is not None else None
+        page_timeout: float = config.BROWSER_PAGE_LOAD_TIMEOUT
+        if remaining is not None:
+            page_timeout = min(page_timeout, remaining)
+        if page_timeout <= 0:
+            raise AgentTimeoutError("Batas waktu request telah tercapai.")
         print("[Browser Tool]: Teks halaman terlalu pendek, mencoba fallback via Selenium...")
         try:
             with _browser_lock:
                 driver = _get_browser()
+                driver.set_page_load_timeout(page_timeout)
+                driver.set_script_timeout(page_timeout)
                 driver.get(final_url)
                 # Explicit wait: deteksi <body> hadir, maksimal BROWSER_WAIT_TIMEOUT detik.
-                body_element = WebDriverWait(driver, config.BROWSER_WAIT_TIMEOUT).until(
-                    EC.presence_of_element_located((By.TAG_NAME, "body"))
-                )
+                body_element = WebDriverWait(
+                    driver, min(config.BROWSER_WAIT_TIMEOUT, page_timeout)
+                ).until(EC.presence_of_element_located((By.TAG_NAME, "body")))
                 current_url = getattr(driver, "current_url", None)
                 if not isinstance(current_url, str) or not current_url:
                     return "[Guardrail]: URL akhir browser tidak dapat diverifikasi."

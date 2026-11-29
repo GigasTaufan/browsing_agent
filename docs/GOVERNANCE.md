@@ -43,6 +43,11 @@ menyelaraskan timeout dan deadline request.
 periode, rilis non-esensial ditahan sampai penyebabnya diketahui; jika habis,
 hanya perbaikan reliability/security yang dirilis sampai review selesai.
 
+**Deadline request:** `AGENT_REQUEST_TIMEOUT=120` detik dan Nginx 190 detik
+(ADR-0014). Satu panggilan LLM yang sudah berjalan dapat overrun hingga
+`LLM_TIMEOUT=60`, sehingga target p99 120 detik belum terpenuhi (efektif sekitar
+180 detik) sampai ada pembatalan LLM atau model async job.
+
 ---
 
 ## 3. Klasifikasi Data

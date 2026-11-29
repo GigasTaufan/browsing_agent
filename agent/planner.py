@@ -3,6 +3,7 @@ Orkestrasi agen: state per-query, eksekusi, dan synthesize jawaban dengan citati
 Menggantikan counter global di tool_selenium.py lama.
 """
 
+import time
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 
@@ -13,17 +14,34 @@ class ToolLimitReached(Exception):
     """Exception yang dilempar saat batas pemanggilan tool tercapai."""
 
 
+class AgentTimeoutError(Exception):
+    """Exception yang dilempar saat deadline request agent tercapai."""
+
+
 class AgentRunState:
     """State yang terisolasi untuk satu sesi query pengguna."""
 
     _active: ContextVar[AgentRunState | None] = ContextVar("agent_run_state", default=None)
 
-    def __init__(self):
+    def __init__(self, deadline: float | None = None):
         self.tool_calls: dict[str, int] = {"browse_tool": 0, "search_tool": 0}
         self.urls_fetched: set[str] = set()
         self.evidence_store = EvidenceStore()
         self.blocked_domains: set[str] = set()
+        self.deadline = deadline
         self._token: Token | None = None
+
+    def remaining_seconds(self) -> float | None:
+        """Sisa waktu dalam detik; None berarti tanpa deadline."""
+        if self.deadline is None:
+            return None
+        return self.deadline - time.monotonic()
+
+    def check_deadline(self) -> None:
+        """Lempar AgentTimeoutError bila deadline sudah lewat."""
+        remaining = self.remaining_seconds()
+        if remaining is not None and remaining <= 0:
+            raise AgentTimeoutError("Batas waktu request telah tercapai.")
 
     def __enter__(self) -> AgentRunState:
         self._token = self._active.set(self)

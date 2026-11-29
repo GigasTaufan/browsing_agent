@@ -30,7 +30,8 @@ Hentikan staging dengan `COMPOSE_PROJECT_NAME=browsing-agent-staging docker comp
 2. `docker compose up -d --build` (api di-rebuild; nginx re-resolve otomatis ≤10s).
 3. Verifikasi: `curl http://localhost:8080/healthz/ready` → `ok` (proxy ke API); `curl http://localhost:8080/healthz`
    hanya menandakan Nginx hidup; `docker compose ps` semua Up.
-4. Smoke: POST satu pertanyaan via `/ui-api/v1/ask` → jawaban + citations.
+4. Smoke UI: `curl --fail-with-body -X POST http://localhost:8080/ui-api/v1/ask -H 'Authorization: Bearer <UI_API_KEY>' -H 'Content-Type: application/json' -d '{"question":"Apa perkembangan terbaru energi surya?"}'` → jawaban + citations; tanpa header = 401.
+   Smoke metrics: `curl --fail-with-body -H 'Authorization: Bearer <API_KEY>' http://localhost:8080/api/metrics`.
 
 Rollback: `git checkout <tag sebelumnya>` lalu ulang langkah 2.
 
@@ -54,10 +55,13 @@ minimal 8 karakter unik, dan bukan placeholder. Startup menolak nilai template
 `UI_API_KEY` dan `UI_TO_API_KEY` juga harus memakai karakter aman
 `[A-Za-z0-9._~+/=-]` agar tidak menyuntik konfigurasi Nginx.
 
-Rotasi `UI_API_KEY` mengubah akses UI: ganti nilai di `.env` →
-`docker compose up -d --force-recreate nginx api`, lalu pengguna memasukkan kunci
-baru di form. Rotasi `UI_TO_API_KEY` (service Nginx→API) juga memerlukan recreate
-`nginx` dan `api`. Tidak perlu redeploy frontend (key tidak pernah ada di aset statis).
+Rotasi `UI_API_KEY` mengubah akses UI: tambahkan nilai baru ke `API_ALLOWED_KEYS`,
+hapus nilai lama dari daftar itu, ganti `UI_API_KEY` di `.env`, lalu
+`docker compose up -d --force-recreate nginx api`; pengguna memasukkan kunci baru
+di form. Rotasi `UI_TO_API_KEY` (service Nginx→API) juga memerlukan recreate `nginx`
+dan `api`. Key lama tetap berlaku untuk `/api/v1/ask` dan `/api/metrics` selama
+masih tercantum di `API_ALLOWED_KEYS`, jadi penghapusan dari daftar adalah bagian
+wajib dari rotasi. Tidak perlu redeploy frontend (key tidak pernah ada di aset statis).
 
 ## 4. Observability
 

@@ -27,7 +27,8 @@ Audit 2026-11-28 mencatat keduanya sebagai SEC-03 dan temuan metrics.
 
 - Akses UI tanpa kunci ditutup; kunci tetap **bersama**, bukan identitas per
   pengguna, sehingga rotasi `UI_API_KEY` mengharuskan pengguna memasukkan kunci
-  baru.
+  baru. Hapus nilai lama dari `API_ALLOWED_KEYS` saat rotasi; selama masih
+  terdaftar, key lama tetap berlaku untuk `/api/v1/ask` dan `/api/metrics`.
 - Scraper metrics harus mengirim bearer key; request tanpa/keliru key mendapat 401.
 - Pembatasan ingress dan TLS di depan Nginx tetap wajib.
 - Test: `tests/integration/test_nginx_config.py`, `tests/test_api.py`,

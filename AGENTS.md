@@ -65,7 +65,7 @@ browsing_agent/
 ├── searxng/settings.yml         # Konfigurasi SearXNG (JSON format)
 ├── tests/                       # pytest (unit + integration nginx)
 ├── docs/
-│   ├── adr/                     # ADR-0001..0014 (state, fetch, nginx, rate limit, SSRF, egress, UI/metrics, timeout)
+│   ├── adr/                     # ADR-0001..0015 (state, fetch, nginx, rate limit, SSRF, egress, UI/metrics, timeout, ops)
 │   ├── PRD.md
 │   ├── plan_upgrade.md          # Roadmap ADLC
 │   └── RUNBOOK.md               # Operasional stack
@@ -160,6 +160,7 @@ Keputusan arsitektur signifikan didokumentasi di `docs/adr/`:
 - ADR-0012 — egress proxy lokal dengan DNS pinning
 - ADR-0013 — kunci akses UI dan autentikasi metrics
 - ADR-0014 — deadline request agent dan timeout browser
+- ADR-0015 — readiness, request ID, dan hardening operasional
 
 # Release Process
 

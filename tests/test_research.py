@@ -35,7 +35,9 @@ def web(monkeypatch):
     monkeypatch.setattr(config, "MAX_URLS_PER_QUERY", 3)
     monkeypatch.setattr(config, "MAX_TOOL_CALLS", 5)
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url, timeout=None: True)
+    monkeypatch.setattr(
+        fetch_module, "is_url_allowed", lambda url, timeout=None, rate_limiter=None: True
+    )
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
     fetcher.fetch.side_effect = lambda url, timeout=None: (

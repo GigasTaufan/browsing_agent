@@ -26,6 +26,8 @@ class RateLimiterProtocol(Protocol):
 
     async def check(self, api_key: str) -> RateLimitDecision: ...
 
+    async def ping(self) -> bool: ...
+
     async def aclose(self) -> None: ...
 
 
@@ -68,6 +70,14 @@ class RedisRateLimiter:
             return RateLimitDecision.UNAVAILABLE
 
         return RateLimitDecision.ALLOWED if count <= self._limit else RateLimitDecision.LIMITED
+
+    async def ping(self) -> bool:
+        """Cek konektivitas Redis untuk readiness."""
+        try:
+            return bool(await self._client.ping())
+        except Exception as e:
+            oplog.log_event("rate_limit.redis_error", error=str(e), fail_closed=True)
+            return False
 
     async def aclose(self) -> None:
         """Tutup koneksi Redis (dipanggil saat app shutdown)."""

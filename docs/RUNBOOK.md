@@ -28,8 +28,8 @@ Hentikan staging dengan `COMPOSE_PROJECT_NAME=browsing-agent-staging docker comp
 
 1. `git pull` di mesin deploy.
 2. `docker compose up -d --build` (api di-rebuild; nginx re-resolve otomatis ≤10s).
-3. Verifikasi: `curl http://localhost:8080/healthz/ready` → `ok` (proxy ke API); `curl http://localhost:8080/healthz`
-   hanya menandakan Nginx hidup; `docker compose ps` semua Up.
+3. Verifikasi: `curl http://localhost:8080/healthz/ready` → `ok` (proxy ke API `/readyz`, termasuk ping Redis); `curl http://localhost:8080/healthz`
+   hanya menandakan Nginx hidup; `docker compose ps` semua Up (Redis healthy).
 4. Smoke UI: `curl --fail-with-body -X POST http://localhost:8080/ui-api/v1/ask -H 'Authorization: Bearer <UI_API_KEY>' -H 'Content-Type: application/json' -d '{"question":"Apa perkembangan terbaru energi surya?"}'` → jawaban + citations; tanpa header = 401.
    Smoke metrics: `curl --fail-with-body -H 'Authorization: Bearer <API_KEY>' http://localhost:8080/api/metrics`.
 
@@ -65,14 +65,14 @@ wajib dari rotasi. Tidak perlu redeploy frontend (key tidak pernah ada di aset s
 
 ## 4. Observability
 
-- **Health**: `GET /healthz` (Nginx hidup) dan `GET /healthz/ready` (200 hanya jika API hidup — dipakai healthcheck container); `docker compose ps`.
+- **Health**: `GET /healthz` (liveness Nginx/API) dan `GET /healthz/ready` (200 hanya jika API `/readyz` dan Redis ping berhasil — dipakai healthcheck container); `docker compose ps`.
 - **Tracing**: experiment MLflow yang sudah ada dipilih lewat `MLFLOW_EXPERIMENT_ID` (default template `1`); aplikasi tidak membuat experiment.
   Proses host memakai `MLFLOW_TRACKING_URI=http://localhost:5000`. `MLFLOW_CONTAINER_TRACKING_URI` harus alamat yang dapat dijangkau container: `host.docker.internal:5000` atau IP/hostname server MLflow. API Compose memakai `MLFLOW_CONTAINER_TRACKING_URI=http://host.docker.internal:5000`; alias `host.docker.internal:host-gateway` disetel Compose, dan server MLflow harus mengizinkan `host.docker.internal:5000` di `MLFLOW_SERVER_ALLOWED_HOSTS`.
   Setiap request agent menghasilkan satu root span `browsing_agent.request` dengan child spans LangGraph/model dan `browse_tool`. Atribut `search.provider`/`search.fallback_used` ditempel pada trace aktif; search bukan span tersendiri.
   Inputs/outputs root berisi teks pertanyaan dan jawaban akhir mentah (selain jumlah karakter dan metadata citation). Batasi akses dan retensi trace karena dapat memuat data pengguna.
 - **Log operasional**: stderr container api berisi JSON lines dari `oplog`
-  (`api.request` per request: `outcome`, `status`, `duration_ms`; `rate_limit.redis_error`):
-  `docker compose logs api | grep '"event"'`.
+  (`api.request`: `request_id`, `outcome`, `status`, `duration_ms`; `api.error`: `request_id`, kelas exception; `rate_limit.redis_error`):
+  `docker compose logs api | grep '"event"'`. Header respons `X-Request-ID` memakai ID yang sama.
 - **Metrik**: `curl -H 'Authorization: Bearer <API_KEY>' http://localhost:8080/api/metrics` (route khusus di Nginx, bukan prefix `/api/`)
   → counter `browsing_agent_requests_total{outcome}` + ringkasan durasi; tanpa/keliru key = 401 (ADR-0010, ADR-0013).
 - **Log aplikasi**: `docker compose logs api` (UX print + uvicorn access log).
@@ -130,7 +130,27 @@ Jangan menonaktifkan proxy; DNS pinning bergantung padanya (ADR-0012).
 Dikendalikan `ROBOTS_FAIL_OPEN` (ADR-0004): `true` (default) = izinkan saat robots.txt
 gagal di-fetch (non-404); `false` = tolak. 404 selalu diizinkan (RFC 9309).
 
-## 6. Laporan Kualitas
+## 6. Alert Minimum & Insiden
+
+### Ambang alert (proposal)
+
+| Sinyal | Ambang awal | Aksi |
+|---|---|---|
+| `/healthz/ready` | gagal 2 interval berturut-turut | Cek `api`/Redis, `docker compose ps`, log `api.error` |
+| 5xx API | >2% selama 5 menit | Cek `api.error`, MLflow, dependency LLM |
+| `outcome="timeout"` | >0 dalam 15 menit | Cek LLM/fetch lambat, apakah deadline 120s terlewati |
+| `rate_limit.redis_error` | ada | Cek Redis, readiness, fail-closed 503 |
+| Disk/log | >80% atau log rotation gagal | Bersihkan log, cek `max-size`/`max-file` |
+
+### Checklist insiden
+
+1. Tentukan dampak: UI/API, auth, rate limit, atau kualitas jawaban.
+2. Catat `X-Request-ID`/`request_id`; jangan salin pertanyaan atau kredensial ke tiket.
+3. Cek `/healthz/ready`, `docker compose ps`, metrik `outcome`, dan log `api.error`.
+4. Jika rilis terakhir penyebabnya, rollback ke tag sebelumnya dan jalankan smoke.
+5. Catat timeline, penyebab, dan tindakan; tambahkan item backlog bila perlu.
+
+## 7. Laporan Kualitas
 
 Quality gate wajib hijau sebelum deploy:
 ```

@@ -36,6 +36,12 @@ divalidasi saat startup; selama tercantum di `API_ALLOWED_KEYS`, key itu masih
 berlaku sebagai bearer untuk `/api/`. Rotasi `UI_API_KEY` tidak mengubah akses UI.
 Keputusan untuk menegakkan atau menghapusnya dicatat di `docs/GOVERNANCE.md` §5 #3.
 
+## Amendment 2026-11-29 (readiness)
+
+`/healthz/ready` kini mem-proxy API `/readyz`, yang memeriksa ping Redis bila
+limiter aktif. Healthcheck container API juga memakai `/readyz`; Redis memiliki
+healthcheck sendiri dan API menunggu `service_healthy`. Lihat ADR-0015.
+
 ## Amendment 2026-11-29
 
 `UI_API_KEY` kini ditegakkan oleh Nginx: browser meminta operator memasukkan kunci,

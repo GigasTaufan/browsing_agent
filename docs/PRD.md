@@ -522,4 +522,7 @@ autentikasi di `127.0.0.1`.
 respons 504 `request_timeout`) dan REL-03 (`BROWSER_PAGE_LOAD_TIMEOUT` 30 detik
 untuk page/script).
 
+**M1-E (operasional):** `/readyz` dengan ping Redis, Compose restart/init/health/log,
+`X-Request-ID` + `api.error`, dan rate limit cache-miss robots (ADR-0015).
+
 SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

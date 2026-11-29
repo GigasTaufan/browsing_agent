@@ -45,6 +45,20 @@ class StubLimiter:
         self.keys.append(api_key)
         return self.decision
 
+    async def aclose(self) -> None:
+        pass
+
+
+class PingLimiter(StubLimiter):
+    """Stub limiter dengan status ping Redis yang dapat diatur."""
+
+    def __init__(self, healthy: bool):
+        super().__init__(RateLimitDecision.ALLOWED)
+        self.healthy = healthy
+
+    async def ping(self) -> bool:
+        return self.healthy
+
 
 class SlowTimeoutAgent:
     """LLM stub yang gagal setelah deadline lewat."""
@@ -76,7 +90,9 @@ def web_evidence(monkeypatch):
         ],
     )
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url, timeout=None: True)
+    monkeypatch.setattr(
+        fetch_module, "is_url_allowed", lambda url, timeout=None, rate_limiter=None: True
+    )
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
     fetcher.fetch.return_value = (
@@ -182,6 +198,30 @@ def test_agent_failure_returns_generic_500_envelope(api_client):
     )
 
 
+def test_error_event_has_request_id_and_class(api_client, monkeypatch):
+    client, agent, _ = api_client
+    agent.error = RuntimeError("private backend detail")
+    events = []
+    monkeypatch.setattr(
+        "api.oplog.log_event", lambda event, **fields: events.append((event, fields))
+    )
+
+    response = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": "Question"},
+    )
+
+    request_id = response.headers["X-Request-ID"]
+    errors = [fields for event, fields in events if event == "api.error"]
+    requests = [fields for event, fields in events if event == "api.request"]
+
+    assert errors and errors[0]["error"] == "RuntimeError"
+    assert errors[0]["request_id"] == request_id
+    assert requests and requests[0]["request_id"] == request_id
+    assert "private backend detail" not in str(events)
+
+
 def test_agent_timeout_returns_504(api_client):
     client, agent, _ = api_client
     agent.error = AgentTimeoutError("deadline")
@@ -266,6 +306,29 @@ def test_health_check_is_public_and_does_not_expose_configuration(api_client):
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert API_KEY not in response.text
+
+
+def test_readyz_ok_without_limiter(api_client):
+    client, _, _ = api_client
+
+    response = client.get("/readyz")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready"}
+
+
+@pytest.mark.parametrize("healthy, status", [(True, 200), (False, 503)])
+def test_readyz_reflects_redis_ping(monkeypatch, healthy, status):
+    monkeypatch.setattr(config, "API_ALLOWED_KEYS", (API_KEY,))
+    monkeypatch.setattr(config, "RATE_LIMIT_REDIS_URL", None)
+    limiter = PingLimiter(healthy)
+
+    with TestClient(create_app(agent_factory=lambda: StubAgent(), rate_limiter=limiter)) as client:
+        response = client.get("/readyz")
+
+    assert response.status_code == status
+    if not healthy:
+        assert response.json() == {"status": "not_ready", "dependency": "redis"}
 
 
 def test_agent_is_created_once_and_fetcher_is_cleaned_at_shutdown(monkeypatch):

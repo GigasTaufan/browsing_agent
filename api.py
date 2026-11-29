@@ -3,8 +3,10 @@
 import hmac
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.datastructures import State
@@ -23,6 +25,8 @@ from policy.inbound_rate_limit import (
     build_rate_limiter,
 )
 from tools.fetch import fetcher_cleanup
+
+_request_id: ContextVar[str | None] = ContextVar("api_request_id", default=None)
 
 
 class AskRequest(BaseModel):
@@ -64,9 +68,17 @@ def _rejected(
     code: str,
     message: str,
     started: float,
+    request_id: str | None = None,
 ) -> JSONResponse:
     """Tutup request yang ditolak (setelah auth lolos) dan kembalikan envelope error."""
-    return _finish(state, reason, started, status_code=status_code, body=_error(code, message))
+    return _finish(
+        state,
+        reason,
+        started,
+        status_code=status_code,
+        body=_error(code, message),
+        request_id=request_id,
+    )
 
 
 def _finish(
@@ -76,6 +88,7 @@ def _finish(
     *,
     status_code: int,
     body: dict,
+    request_id: str | None = None,
 ) -> JSONResponse:
     """Tutup satu request: hitung metrik + event log dengan durasi."""
     duration_seconds = time.monotonic() - started
@@ -85,8 +98,11 @@ def _finish(
     duration["count"] += 1
     duration["sum"] += duration_seconds
     duration["max"] = max(duration["max"], duration_seconds)
+    if request_id is None:
+        request_id = _request_id.get()
     oplog.log_event(
         "api.request",
+        request_id=request_id,
         outcome=outcome,
         status=status_code,
         duration_ms=round(duration_seconds * 1000),
@@ -165,6 +181,18 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan)
 
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request_id = uuid.uuid4().hex[:12]
+        request.state.request_id = request_id
+        token = _request_id.set(request_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            _request_id.reset(token)
+
     @app.exception_handler(HTTPException)
     async def handle_http_error(_request: Request, exc: HTTPException) -> JSONResponse:
         if exc.status_code == 401:
@@ -194,14 +222,36 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def handle_internal_error(_request: Request, _exc: Exception) -> JSONResponse:
-        return JSONResponse(
+        request_id = getattr(_request.state, "request_id", None)
+        oplog.log_event("api.error", request_id=request_id, error=type(_exc).__name__)
+        response = JSONResponse(
             status_code=500,
             content=_error("internal_error", "Terjadi kesalahan internal."),
         )
+        if request_id:
+            response.headers["X-Request-ID"] = request_id
+        return response
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/readyz", response_model=None)
+    async def readyz() -> dict[str, str] | JSONResponse:
+        limiter = app.state.rate_limiter
+        if limiter is not None:
+            ping = getattr(limiter, "ping", None)
+            if ping is not None:
+                try:
+                    healthy = await ping()
+                except Exception:
+                    healthy = False
+                if not healthy:
+                    return JSONResponse(
+                        status_code=503,
+                        content={"status": "not_ready", "dependency": "redis"},
+                    )
+        return {"status": "ready"}
 
     @app.get("/metrics", response_class=PlainTextResponse)
     async def metrics(authorization: str | None = Header(default=None)) -> str:

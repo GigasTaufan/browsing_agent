@@ -22,7 +22,7 @@ server {
     # Readiness: 200 hanya jika API hidup (health check port publish memakai ini).
     location = /healthz/ready {
         access_log off;
-        proxy_pass $api_upstream/healthz;
+        proxy_pass $api_upstream/readyz;
         proxy_connect_timeout 2s;
         proxy_read_timeout 2s;
     }

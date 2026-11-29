@@ -111,3 +111,16 @@ def test_api_routes_mlflow_to_host_gateway_with_existing_experiment():
     assert api["extra_hosts"] == ["host.docker.internal=host-gateway"]
     assert api["environment"]["MLFLOW_TRACKING_URI"] == "http://host.docker.internal:5000"
     assert api["environment"]["MLFLOW_EXPERIMENT_ID"] == "1"
+
+
+def test_api_reliability_and_readiness_contract():
+    rendered = compose_config("config", "--format", "json")
+    api = rendered["services"]["api"]
+    redis = rendered["services"]["redis"]
+
+    assert "/readyz" in api["healthcheck"]["test"][-1]
+    assert api["depends_on"]["redis"]["condition"] == "service_healthy"
+    assert api["restart"] == "unless-stopped"
+    assert api["init"] is True
+    assert api["logging"]["options"]["max-size"] == "10m"
+    assert redis["healthcheck"]["test"] == ["CMD", "redis-cli", "ping"]

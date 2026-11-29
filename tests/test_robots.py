@@ -142,6 +142,18 @@ def test_robots_deadline_expired_raises():
         is_url_allowed("https://example.com/page", timeout=0)
 
 
+def test_robots_cache_miss_waits_for_rate_limit(mock_urlopen):
+    limiter = MagicMock()
+    mock_urlopen("User-agent: *\nAllow: /\n")
+
+    assert is_url_allowed("https://example.com/page", rate_limiter=limiter) is True
+    limiter.wait_if_needed.assert_called_once_with("https://example.com/robots.txt")
+
+    limiter.reset_mock()
+    assert is_url_allowed("https://example.com/other", rate_limiter=limiter) is True
+    limiter.wait_if_needed.assert_not_called()
+
+
 def test_open_robots_uses_safe_redirect_handler(monkeypatch):
     captured = {}
 

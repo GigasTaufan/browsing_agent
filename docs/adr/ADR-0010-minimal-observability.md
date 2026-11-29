@@ -42,3 +42,9 @@ memerlukan ADR baru.
 `/api/metrics` meneruskan `Authorization`; request tanpa/keliru key mendapat 401.
 Pernyataan “`/metrics` tanpa auth” pada amendment sebelumnya digantikan. `/healthz`
 dan `/healthz/ready` tetap publik.
+
+## Amendment 2026-11-29 (request ID)
+
+Middleware API menghasilkan `X-Request-ID` per request. Event `api.request`
+memuat `request_id`; handler 500 mencatat `api.error` dengan `request_id` dan
+kelas exception (tanpa pesan mentah). Lihat ADR-0015.

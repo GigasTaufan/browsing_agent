@@ -280,7 +280,10 @@ def browse_tool(url: str) -> str:
 
     # 3) Robots.txt check
     remaining = state.remaining_seconds() if state is not None else None
-    if not is_url_allowed(url, timeout=remaining):
+    first_request = url not in state.urls_fetched if state is not None else True
+    if first_request:
+        _rate_limiter.wait_if_needed(url)
+    if not is_url_allowed(url, timeout=remaining, rate_limiter=_rate_limiter):
         return f"[Robots Policy]: URL '{url}' tidak diizinkan oleh robots.txt."
 
     # 4) Rate limit

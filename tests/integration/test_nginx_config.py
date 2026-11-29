@@ -62,11 +62,11 @@ def test_metrics_ingress_forwards_auth_header_to_api():
 
 
 def test_readiness_proxies_api_health_instead_of_static_ok():
-    """Health check port publish harus gagal bila API mati (ADR-0009)."""
+    """Health check port publish harus gagal bila API/Redis tidak siap (ADR-0009/0015)."""
     config = NGINX_TEMPLATE.read_text(encoding="utf-8")
     ready = _location_block(config, "/healthz/ready")
 
-    assert "proxy_pass $api_upstream/healthz;" in ready
+    assert "proxy_pass $api_upstream/readyz;" in ready
     assert "return 200" not in ready
 
 
@@ -101,7 +101,7 @@ import json
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/healthz":
+        if self.path not in ("/healthz", "/readyz"):
             self.send_error(404)
             return
         body = b"ok"

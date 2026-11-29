@@ -12,6 +12,7 @@ from urllib.robotparser import RobotFileParser
 import config
 from agent.planner import AgentTimeoutError
 from policy.guardrails import is_url_blocked
+from policy.rate_limit import DomainRateLimiter
 
 # Cache robots.txt parser per domain: {domain: RobotFileParser}
 _robots_cache: dict[str, RobotFileParser] = {}
@@ -111,7 +112,11 @@ def _fetch_robots_txt(robots_url: str, timeout: float | None = None) -> RobotFil
     return rp
 
 
-def get_robots_parser(target_url: str, timeout: float | None = None) -> RobotFileParser:
+def get_robots_parser(
+    target_url: str,
+    timeout: float | None = None,
+    rate_limiter: DomainRateLimiter | None = None,
+) -> RobotFileParser:
     """
     Mengembalikan RobotFileParser untuk domain dari URL target.
     Menggunakan cache dengan TTL 1 jam.
@@ -124,6 +129,8 @@ def get_robots_parser(target_url: str, timeout: float | None = None) -> RobotFil
     # Cache miss atau cache expired
     if domain not in _robots_cache or (now - _cache_timestamp.get(domain, 0)) > _CACHE_TTL_SECONDS:
         robots_url = _get_robots_url(target_url)
+        if rate_limiter is not None:
+            rate_limiter.wait_if_needed(robots_url)
         _robots_cache[domain] = _fetch_robots_txt(robots_url, timeout=timeout)
         _cache_timestamp[domain] = now
 
@@ -134,6 +141,7 @@ def is_url_allowed(
     target_url: str,
     user_agent: str | None = None,
     timeout: float | None = None,
+    rate_limiter: DomainRateLimiter | None = None,
 ) -> bool:
     """
     Cek apakah URL diizinkan oleh robots.txt domain-nya.
@@ -143,7 +151,7 @@ def is_url_allowed(
         return False  # URL tidak valid — tolak
 
     ua = user_agent or config.USER_AGENT
-    rp = get_robots_parser(target_url, timeout=timeout)
+    rp = get_robots_parser(target_url, timeout=timeout, rate_limiter=rate_limiter)
 
     # Jika cache menggunakan fallback allow_all, langsung return True
     if getattr(rp, "allow_all", False):

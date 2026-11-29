@@ -32,7 +32,9 @@ def sources(monkeypatch):
     )
     monkeypatch.setattr(search_module, "_search_ddgs", search)
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url, timeout=None: True)
+    monkeypatch.setattr(
+        fetch_module, "is_url_allowed", lambda url, timeout=None, rate_limiter=None: True
+    )
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
     fetcher.fetch.return_value = (

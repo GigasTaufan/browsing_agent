@@ -210,6 +210,10 @@ docker compose ps
 docker compose down
 ```
 
+Compose menjalankan API dengan `restart`, `init`, healthcheck `/readyz`, log rotation
+(10 MB × 3), dan batas memori referensi; Redis memiliki healthcheck sehingga API
+tidak start sebelum Redis siap. Sesuaikan `mem_limit` dengan kapasitas host.
+
 Buka halaman uji pada <http://localhost:8080/>. Form UI meminta Kunci akses; browser mengirimnya sebagai bearer ke Nginx untuk `/ui-api/v1/ask`. Nginx memvalidasi `UI_API_KEY`, lalu menyuntik `UI_TO_API_KEY` ke API; kunci tidak ditanamkan di aset statis. Kunci UI tetap bersama, bukan identitas per pengguna. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface, dan batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). Pengguna harus mengetahui Kunci akses; tetap batasi akses jaringan ke UI. Jangan publikasikan port ini ke internet. Nginx pada konfigurasi ini hanya HTTP; sediakan HTTPS pada reverse proxy/terminasi TLS yang tepercaya untuk trafik intranet, dan batasi akses ke jaringan yang memang diizinkan.
 
 Caller API mengirim bearer key sendiri melalui endpoint Nginx `/api/v1/ask`:
@@ -221,7 +225,7 @@ curl --fail-with-body -X POST http://localhost:8080/api/v1/ask \
   -d '{"question":"Apa perkembangan terbaru energi surya?"}'
 ```
 
-Sukses menghasilkan JSON berisi `answer` dan `citations` (array citation dengan `id`, `url`, dan `snippet`). Key hilang/tidak sah menghasilkan HTTP `401`; pertanyaan kosong/terlalu panjang menghasilkan HTTP `422`; melewati rate limit HTTP `429` (`rate_limited` / `server_busy`); Redis tidak terjangkau HTTP `503` (`dependency_unavailable`, fail-closed — ADR-0006); melewati deadline agent HTTP `504` (`request_timeout`, ADR-0014; Nginx juga dapat mengembalikan 504 sendiri jika batas 190 detik terlampaui, dengan body berbeda). Respons kegagalan agent menggunakan HTTP `500` dengan envelope `{"error":{"code":"internal_error","message":"Terjadi kesalahan internal."}}`. Endpoint health publik Nginx: `/healthz` (Nginx hidup) dan `/healthz/ready` (200 hanya jika API hidup). Metrik `/api/metrics` memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS` dan menyediakan `browsing_agent_requests_total{outcome}` serta ringkasan durasi (ADR-0010, ADR-0013):
+Sukses menghasilkan JSON berisi `answer` dan `citations` (array citation dengan `id`, `url`, dan `snippet`). Key hilang/tidak sah menghasilkan HTTP `401`; pertanyaan kosong/terlalu panjang menghasilkan HTTP `422`; melewati rate limit HTTP `429` (`rate_limited` / `server_busy`); Redis tidak terjangkau HTTP `503` (`dependency_unavailable`, fail-closed — ADR-0006); melewati deadline agent HTTP `504` (`request_timeout`, ADR-0014; Nginx juga dapat mengembalikan 504 sendiri jika batas 190 detik terlampaui, dengan body berbeda). Respons kegagalan agent menggunakan HTTP `500` dengan envelope `{"error":{"code":"internal_error","message":"Terjadi kesalahan internal."}}`. Endpoint health publik Nginx: `/healthz` (liveness Nginx) dan `/healthz/ready` (200 hanya jika API dan Redis siap melalui `/readyz`). Setiap respons API menyertakan header `X-Request-ID`; event `api.request`/`api.error` memuat `request_id` (ADR-0015). Metrik `/api/metrics` memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS` dan menyediakan `browsing_agent_requests_total{outcome}` serta ringkasan durasi (ADR-0010, ADR-0013):
 
 ```bash
 curl --fail-with-body http://localhost:8080/api/metrics \

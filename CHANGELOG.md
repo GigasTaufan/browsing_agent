@@ -13,6 +13,9 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - HttpFetcher (httpx) dan Chrome memakai egress proxy lokal dengan DNS pinning; target privat/metadata ditolak sebelum koneksi (ADR-0012).
 - `/ui-api/` mewajibkan `UI_API_KEY`; UI meminta kunci akses dan mengirim bearer tanpa menanamkannya di aset statis (ADR-0013).
 - `/metrics` memerlukan bearer API key; `/api/metrics` meneruskan `Authorization` (ADR-0013).
+- `/readyz` memeriksa Redis; `/healthz/ready` dan healthcheck API memakai endpoint itu (ADR-0015).
+- `X-Request-ID` disertakan pada respons; `api.request`/`api.error` mencatat `request_id` (ADR-0015).
+- Compose menambahkan restart/init/healthcheck/redis dependency/log rotation/mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
 - Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
 
 ### Changed

@@ -8,6 +8,7 @@ dibaca apa adanya dan divalidasi saat dipakai.
 
 import os
 import re
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -111,7 +112,8 @@ MODELHUB_BASE_URL = os.getenv("MODELHUB_BASE_URL")
 MODELHUB_MODEL_NAME = os.getenv("MODELHUB_MODEL_NAME")
 
 # --- Search Provider ---
-# SEARXNG_BASE_URL opsional; wajib jika SEARCH_PROVIDER=searxng (divalidasi saat dipakai).
+# SEARXNG_BASE_URL opsional untuk DuckDuckGo; wajib dan divalidasi saat startup
+# jika SEARCH_PROVIDER=searxng.
 SEARXNG_BASE_URL = os.getenv("SEARXNG_BASE_URL")
 SEARXNG_SECRET = os.getenv("SEARXNG_SECRET", "").strip()
 
@@ -146,6 +148,7 @@ _require(
         "RATE_LIMIT_PER_DOMAIN_SECONDS",
         "ROBOTS_FAIL_OPEN",
         "ROBOTS_CACHE_TTL_SECONDS",
+        "ROBOTS_CACHE_MAX_ENTRIES",
         "SEARCH_PROVIDER",
         "SEARCH_FALLBACK_ENABLED",
         "MLFLOW_TRACING_ENABLED",
@@ -226,14 +229,19 @@ elif not (AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_PREVIE
     )
 
 # --- Search Provider ---
-# Nilai valid divalidasi saat startup (SEARXNG_BASE_URL opsional, divalidasi saat dipakai).
-_SEARCH_PROVIDERS = ("duckduckgo", "searxng")
+# Nama provider divalidasi terhadap registry saat API/agent start; provider
+# kustom cukup didaftarkan di tools/search.py.
 SEARCH_PROVIDER = os.getenv("SEARCH_PROVIDER", "").strip().lower()
-if SEARCH_PROVIDER not in _SEARCH_PROVIDERS:
-    raise ValueError(
-        f"SEARCH_PROVIDER harus salah satu dari {', '.join(_SEARCH_PROVIDERS)}, "
-        f"ditemukan: {SEARCH_PROVIDER!r}."
-    )
+if not SEARCH_PROVIDER:
+    raise ValueError("Variabel lingkungan wajib belum diisi di .env: SEARCH_PROVIDER.")
+if SEARCH_PROVIDER == "searxng":
+    if not SEARXNG_BASE_URL:
+        raise ValueError("SEARXNG_BASE_URL wajib diisi jika SEARCH_PROVIDER=searxng.")
+    _searxng_url = urlsplit(SEARXNG_BASE_URL)
+    if _searxng_url.scheme not in {"http", "https"} or not _searxng_url.netloc:
+        raise ValueError(
+            f"SEARXNG_BASE_URL harus URL http(s) yang valid, ditemukan: {SEARXNG_BASE_URL!r}."
+        )
 
 if SEARXNG_SECRET:
     _validate_secret("SEARXNG_SECRET", SEARXNG_SECRET)
@@ -285,6 +293,9 @@ RATE_LIMIT_PER_DOMAIN_SECONDS = _env_float("RATE_LIMIT_PER_DOMAIN_SECONDS")
 # True: robots.txt gagal di-fetch (non-404) => izinkan. False: tolak (fail-closed).
 ROBOTS_FAIL_OPEN = _env_bool("ROBOTS_FAIL_OPEN")
 ROBOTS_CACHE_TTL_SECONDS = _env_int("ROBOTS_CACHE_TTL_SECONDS")
+ROBOTS_CACHE_MAX_ENTRIES = _env_int("ROBOTS_CACHE_MAX_ENTRIES")
+if ROBOTS_CACHE_MAX_ENTRIES <= 0:
+    raise ValueError("ROBOTS_CACHE_MAX_ENTRIES harus lebih dari 0.")
 
 # --- Guardrails ---
 # Domain sensitif dicocokkan per label; path login/auth ditolak.

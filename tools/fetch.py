@@ -20,7 +20,11 @@ from selenium.webdriver.support.ui import WebDriverWait
 from webdriver_manager.chrome import ChromeDriverManager
 
 import config
-from agent.planner import (
+from policy.egress import EgressProxy
+from policy.guardrails import is_url_blocked
+from policy.rate_limit import DomainRateLimiter
+from policy.robots import is_url_allowed
+from run_context import (
     AgentTimeoutError,
     ToolLimitReached,
     block_domain_for_run,
@@ -28,10 +32,6 @@ from agent.planner import (
     get_run_state,
     is_domain_blocked_for_run,
 )
-from policy.egress import EgressProxy
-from policy.guardrails import is_url_blocked
-from policy.rate_limit import DomainRateLimiter
-from policy.robots import is_url_allowed
 from tools.extract import extract_page
 
 
@@ -182,10 +182,12 @@ class HttpFetcher:
         self.client.close()
 
 
-# Global HTTP fetcher instance: satu per satu request agar client tidak dipakai
-# bersamaan oleh beberapa thread API (retry/backoff pun tidak saling rebut).
-_http_fetcher: HttpFetcher | None = None
-_fetcher_lock = threading.Lock()
+# Klien HTTP per thread: tidak ada lock di sekitar network I/O, sehingga fetch
+# dari beberapa run dapat berjalan paralel. Klien didaftarkan agar bisa ditutup
+# saat shutdown.
+_fetcher_local = threading.local()
+_fetcher_clients: set[HttpFetcher] = set()
+_fetcher_clients_lock = threading.Lock()
 
 _egress_proxy: EgressProxy | None = None
 _egress_proxy_lock = threading.Lock()
@@ -210,20 +212,24 @@ def close_egress_proxy() -> None:
 
 
 def _get_http_fetcher() -> HttpFetcher:
-    """Mengembalikan singleton HttpFetcher yang memakai proxy egress."""
-    global _http_fetcher
-    if _http_fetcher is None:
-        _http_fetcher = HttpFetcher(proxy_url=_get_egress_proxy().url)
-    return _http_fetcher
+    """Mengembalikan HttpFetcher milik thread ini (dibuat sekali per thread)."""
+    fetcher = getattr(_fetcher_local, "instance", None)
+    if fetcher is None:
+        fetcher = HttpFetcher(proxy_url=_get_egress_proxy().url)
+        _fetcher_local.instance = fetcher
+        with _fetcher_clients_lock:
+            _fetcher_clients.add(fetcher)
+    return fetcher
 
 
 def close_http_fetcher() -> None:
-    """Menutup HTTP fetcher."""
-    global _http_fetcher
-    with _fetcher_lock:
-        if _http_fetcher is not None:
-            _http_fetcher.close()
-            _http_fetcher = None
+    """Menutup semua HTTP fetcher yang sudah dibuat."""
+    with _fetcher_clients_lock:
+        clients = list(_fetcher_clients)
+        _fetcher_clients.clear()
+    for fetcher in clients:
+        fetcher.close()
+    _fetcher_local.instance = None
 
 
 # Global rate limiter
@@ -292,14 +298,13 @@ def browse_tool(url: str) -> str:
     if state is not None:
         state.urls_fetched.add(url)
 
-    # 5) HTTP fetch (primary)
+    # 5) HTTP fetch (primary); klien per thread, tanpa lock network global.
     print(f"\n[Browser Tool]: Fetching {url} via HTTP...")
+    fetcher = _get_http_fetcher()
     try:
-        with _fetcher_lock:
-            fetcher = _get_http_fetcher()
-            remaining = state.remaining_seconds() if state is not None else None
-            status, content_type, html = fetcher.fetch(url, timeout=remaining)
-            fetched_url = fetcher.last_url
+        remaining = state.remaining_seconds() if state is not None else None
+        status, content_type, html = fetcher.fetch(url, timeout=remaining)
+        fetched_url = fetcher.last_url
     except RedirectBlockedError as e:
         return str(e)
 

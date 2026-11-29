@@ -9,8 +9,8 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage
 
 import config
-from agent.planner import get_run_state
 from main import build_system_prompt, define_agent, run_agent
+from run_context import get_run_state
 from tests.research_helpers import research_decision
 from tools import fetch as fetch_module
 from tools import search as search_module

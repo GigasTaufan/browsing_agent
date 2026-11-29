@@ -72,6 +72,8 @@ source = [
     "main",
     "api",
     "config",
+    "run_context",
+    "models",
     "agent",
     "tools",
     "policy",

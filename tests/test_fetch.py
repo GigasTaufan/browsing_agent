@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 import config
-from agent.planner import AgentRunState, AgentTimeoutError, get_run_state
+from run_context import AgentRunState, AgentTimeoutError, get_run_state
 from tools import fetch
 
 
@@ -427,19 +427,15 @@ def test_browser_blocks_internal_hostnames(monkeypatch):
         fetch._browser_instance = None
 
 
-def test_final_url_is_read_while_fetcher_lock_is_held(fetcher, monkeypatch):
-    class LockAwareFetcher:
+def test_final_url_is_read_from_thread_local_fetcher(fetcher, monkeypatch):
+    class FinalUrlFetcher:
         max_retries = 1
+        last_url = "https://final.example/page"
 
         def fetch(self, url, timeout=None):
             return 200, "text/html", "<body>short</body>"
 
-        @property
-        def last_url(self):
-            assert fetch._fetcher_lock.locked(), "last_url must be read under _fetcher_lock"
-            return "https://final.example/page"
-
-    monkeypatch.setattr(fetch, "_get_http_fetcher", lambda: LockAwareFetcher())
+    monkeypatch.setattr(fetch, "_get_http_fetcher", lambda: FinalUrlFetcher())
     monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
     driver = Mock()
     driver.current_url = "https://final.example/page"
@@ -516,20 +512,20 @@ def test_http_fetcher_exposes_proxy_url():
         fetcher.client.close()
 
 
-def test_http_fetcher_singleton_uses_egress_proxy(monkeypatch):
+def test_http_fetcher_is_thread_local(monkeypatch):
     monkeypatch.setattr(
         fetch,
         "_get_egress_proxy",
         lambda: SimpleNamespace(url="http://127.0.0.1:9"),
     )
-    monkeypatch.setattr(fetch, "_http_fetcher", None)
+    monkeypatch.setattr(fetch._fetcher_local, "instance", None, raising=False)
 
     fetcher = fetch._get_http_fetcher()
     try:
+        assert fetch._get_http_fetcher() is fetcher
         assert fetcher.proxy_url == "http://127.0.0.1:9"
     finally:
-        fetcher.close()
-        fetch._http_fetcher = None
+        fetch.close_http_fetcher()
 
 
 def test_fetcher_cleanup_closes_egress_proxy(monkeypatch):
@@ -543,15 +539,43 @@ def test_fetcher_cleanup_closes_egress_proxy(monkeypatch):
     assert calls == ["http", "browser", "proxy"]
 
 
+def test_browse_tool_fetches_concurrently_without_global_lock(monkeypatch):
+    barrier = threading.Barrier(2, timeout=2)
+
+    class BlockingFetcher:
+        max_retries = 1
+        last_url = "https://example.com/article"
+
+        def fetch(self, url, timeout=None):
+            barrier.wait()
+            return 200, "text/html", "<html><body>Artikel paralel</body></html>"
+
+    monkeypatch.setattr(fetch, "_get_http_fetcher", lambda: BlockingFetcher())
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+    monkeypatch.setattr(fetch, "is_url_allowed", lambda url, timeout=None, rate_limiter=None: True)
+    monkeypatch.setattr(fetch._rate_limiter, "wait_if_needed", lambda url: None)
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", False)
+    monkeypatch.setattr(config, "MAX_URLS_PER_QUERY", 2)
+
+    def invoke(url: str) -> str:
+        with AgentRunState():
+            return fetch.browse_tool.invoke({"url": url})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(invoke, ["https://example.com/a", "https://example.com/b"]))
+
+    assert all("Artikel paralel" in result for result in results)
+
+
 def test_get_http_fetcher_fails_closed_when_proxy_start_fails(monkeypatch):
-    monkeypatch.setattr(fetch, "_http_fetcher", None)
+    monkeypatch.setattr(fetch._fetcher_local, "instance", None, raising=False)
     monkeypatch.setattr(fetch, "_egress_proxy", None)
     monkeypatch.setattr(fetch, "EgressProxy", Mock(side_effect=OSError("bind failed")))
 
     with pytest.raises(OSError, match="bind failed"):
         fetch._get_http_fetcher()
 
-    assert fetch._http_fetcher is None
+    assert getattr(fetch._fetcher_local, "instance", None) is None
     assert fetch._egress_proxy is None
 
 

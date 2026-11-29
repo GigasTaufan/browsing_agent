@@ -5,13 +5,14 @@ Mock urllib.request untuk menghindari request HTTP nyata.
 
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 import policy.robots as robots
-from agent.planner import AgentTimeoutError
 from policy.robots import is_url_allowed
+from run_context import AgentTimeoutError
 
 
 @pytest.fixture(autouse=True)
@@ -176,6 +177,39 @@ def test_open_robots_uses_safe_redirect_handler(monkeypatch):
     assert captured["request"] is request
     assert captured["timeout"] == robots.config.REQUEST_TIMEOUT
     assert response is not None
+
+
+def test_robots_cache_is_bounded_lru(monkeypatch):
+    monkeypatch.setattr(robots.config, "ROBOTS_CACHE_MAX_ENTRIES", 2)
+    parser = MagicMock()
+    parser.allow_all = False
+    monkeypatch.setattr(robots, "_fetch_robots_txt", lambda *args, **kwargs: parser)
+
+    for domain in ("a.example", "b.example", "c.example"):
+        assert robots.get_robots_parser(f"https://{domain}/") is parser
+
+    assert list(robots._robots_cache) == ["b.example", "c.example"]
+    assert set(robots._cache_timestamp) == {"b.example", "c.example"}
+
+
+def test_robots_cache_is_thread_safe_and_bounded(monkeypatch):
+    monkeypatch.setattr(robots.config, "ROBOTS_CACHE_MAX_ENTRIES", 4)
+    parser = MagicMock()
+    parser.allow_all = False
+    monkeypatch.setattr(robots, "_fetch_robots_txt", lambda *args, **kwargs: parser)
+    domains = [f"site-{index}.example" for index in range(16)]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        parsers = list(
+            pool.map(
+                lambda domain: robots.get_robots_parser(f"https://{domain}/"),
+                domains,
+            )
+        )
+
+    assert parsers == [parser] * len(domains)
+    assert len(robots._robots_cache) == 4
+    assert len(robots._cache_timestamp) == 4
 
 
 # --- Helper fixture ---

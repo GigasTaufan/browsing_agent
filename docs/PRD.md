@@ -63,10 +63,11 @@ Hasil akhir setelah 11 fase upgrade dan rilis 2.0.0:
 browsing_agent/
 ├── main.py              # Entry point CLI
 ├── api.py               # FastAPI app factory + endpoint
+├── run_context.py       # State per-query netral: tool limits, evidence, blocked domains
+├── models.py            # Model domain bersama (ExtractedPage)
 ├── oplog.py             # Structured operational log
 ├── config.py            # Environment, settings, constants (fail-fast)
 ├── agent/
-│   ├── planner.py       # State per-query: tool limits, evidence, blocked domains
 │   ├── research.py      # Plan → select → review iteratif
 │   └── synthesis.py     # Sintesis jawaban + validasi citations
 ├── tools/
@@ -105,7 +106,7 @@ browsing_agent/
 ## 4. Functional Requirements
 
 ### FR-1: Pencarian Web
-- **FR-1.1**: Agen harus dapat melakukan pencarian web memakai provider yang dipilih lewat `SEARCH_PROVIDER` (`duckduckgo` atau `searxng`; template `searxng`).
+- **FR-1.1**: Agen harus dapat melakukan pencarian web memakai provider yang dipilih lewat `SEARCH_PROVIDER`; provider didaftarkan via registry (`duckduckgo`, `searxng`, atau kustom).
 - **FR-1.2**: Arsitektur harus mendukung penambahan search provider lain (Google Custom Search, Brave Search) tanpa mengubah kode inti.
 - **FR-1.3**: Hasil pencarian di-rank memakai skor domain kredibel (`SEARCH_TRUSTED_DOMAINS`) dan dedup URL; freshness belum diimplementasikan.
 - **FR-1.4**: Deduplikasi URL berdasarkan canonical URL / content hash.
@@ -236,7 +237,8 @@ flowchart TD
 | `api.py` | FastAPI app factory: auth, rate limit, concurrency, endpoint. |
 | `oplog.py` | Structured operational log (JSON lines). |
 | `config.py` | Load `.env`, settings, validasi fail-fast. |
-| `agent/planner.py` | State management per-query: tool limits, evidence, blocked domains. |
+| `run_context.py` | State management per-query netral: tool limits, evidence, blocked domains. |
+| `models.py` | Model domain bersama, termasuk `ExtractedPage`. |
 | `agent/research.py` | Loop plan → select → review; kuota per run. |
 | `agent/synthesis.py` | Sintesis jawaban dari evidence + validasi citations. |
 | `tools/search.py` | Interface search provider (DuckDuckGo/SearXNG), ranking hasil. |
@@ -257,7 +259,7 @@ Proyek dikerjakan dalam **11 fase** sesuai roadmap.
 - **Deliverables**:
   - Buat direktori: `agent/`, `tools/`, `policy/`, `storage/`, `tests/`.
   - Pindahkan logika ke file yang sesuai:
-    - `browsing_agent_selenium.py` → `main.py`, `agent/planner.py`
+    - `browsing_agent_selenium.py` → `main.py`, `run_context.py`
     - `conf/tool_selenium.py` → `tools/search.py`, `tools/fetch.py`, `tools/extract.py`
   - Tambah `config.py` untuk settings.
 - **Acceptance Criteria**:
@@ -408,9 +410,9 @@ Proyek dikerjakan dalam **11 fase** sesuai roadmap.
 > Sebagai developer, saya ingin menambahkan search provider baru tanpa mengubah kode inti, agar integrasi lebih mudah.
 
 **Skenario saat ini**:
-1. Developer menambahkan fungsi provider di `tools/search.py` dan mendaftarkannya pada peta provider.
-2. `SEARCH_PROVIDER` divalidasi oleh `config.py`.
-3. Penambahan provider masih menyentuh kode inti sampai registry provider (ADLC M4) selesai; `planner.py` tidak berubah.
+1. Developer menambahkan fungsi provider dan memanggil `register_search_provider` di `tools/search.py`.
+2. `SEARCH_PROVIDER` dipilih lewat `.env`; API memvalidasi nama provider ke registry saat startup.
+3. Penambahan provider tidak mengubah `search_web` maupun `run_context.py`.
 
 ---
 

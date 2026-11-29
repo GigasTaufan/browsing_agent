@@ -1,6 +1,9 @@
 """
-Orkestrasi agen: state per-query, eksekusi, dan synthesize jawaban dengan citations.
-Menggantikan counter global di tool_selenium.py lama.
+Konteks run netral untuk tool, policy, dan agent.
+
+Modul ini tidak mengimpor `agent`, sehingga tool tidak lagi bergantung pada
+lapisan orkestrasi. Evidence store tetap dimiliki satu run dan dibersihkan
+bersama context.
 """
 
 import time

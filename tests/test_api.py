@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import config
-from agent.planner import AgentTimeoutError
 from api import create_app
 from policy.inbound_rate_limit import RateLimitDecision
+from run_context import AgentTimeoutError
 from tests.research_helpers import research_decision
 from tools import fetch as fetch_module
 from tools import search as search_module
@@ -401,6 +401,19 @@ def test_create_app_requires_rate_limiter(monkeypatch):
 
     with pytest.raises(RuntimeError, match="RATE_LIMIT_REDIS_URL wajib"):
         with TestClient(create_app(agent_factory=lambda: StubAgent())):
+            pass
+
+
+def test_create_app_rejects_unregistered_search_provider(monkeypatch):
+    monkeypatch.setattr(config, "SEARCH_PROVIDER", "missing-provider")
+
+    with pytest.raises(RuntimeError, match="SEARCH_PROVIDER tidak dikenal"):
+        with TestClient(
+            create_app(
+                agent_factory=lambda: StubAgent(),
+                rate_limiter=StubLimiter(RateLimitDecision.ALLOWED),
+            )
+        ):
             pass
 
 

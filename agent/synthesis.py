@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from agent.planner import AgentRunResult, AgentTimeoutError, get_run_state
 from agent.research import ResearchEvidence
+from run_context import AgentRunResult, AgentTimeoutError, get_run_state
 
 _CITATION_MARKER = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 

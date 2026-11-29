@@ -9,7 +9,7 @@ import hashlib
 from pydantic import BaseModel
 
 import config
-from tools.extract import ExtractedPage
+from models import ExtractedPage
 
 
 class EvidenceItem(BaseModel):

@@ -14,21 +14,8 @@ except ImportError:
     TRAFILATURA_AVAILABLE = False
 
 from bs4 import BeautifulSoup, Tag
-from pydantic import BaseModel
 
-
-class ExtractedPage(BaseModel):
-    """
-    Struktur data hasil ekstraksi konten dari halaman web.
-    """
-
-    url: str
-    title: str | None = None
-    canonical_url: str | None = None
-    main_text: str = ""
-    headings: list[str] = []
-    fetched_at: str = ""
-    status_code: int = 200
+from models import ExtractedPage
 
 
 def _get_str_attr(tag: Tag, name: str) -> str | None:

@@ -3,21 +3,24 @@ Pengecekan kebijakan robots.txt menggunakan urllib.robotparser.
 Meng-cache robots.txt per domain untuk mencegah fetch ulang.
 """
 
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import OrderedDict
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import config
-from agent.planner import AgentTimeoutError
 from policy.guardrails import is_url_blocked
 from policy.rate_limit import DomainRateLimiter
+from run_context import AgentTimeoutError
 
-# Cache robots.txt parser per domain: {domain: RobotFileParser}
-_robots_cache: dict[str, RobotFileParser] = {}
+# Cache robots.txt per domain dengan LRU terbatas; timestamp dipisah agar TTL
+# tetap sederhana. Semua akses cache dilindungi lock; network fetch di luar lock.
+_robots_cache: OrderedDict[str, RobotFileParser] = OrderedDict()
 _cache_timestamp: dict[str, float] = {}
-_CACHE_TTL_SECONDS = config.ROBOTS_CACHE_TTL_SECONDS
+_robots_lock = threading.Lock()
 
 
 def _get_robots_url(target_url: str) -> str:
@@ -123,18 +126,40 @@ def get_robots_parser(
     """
     parsed = urlparse(target_url)
     domain = parsed.netloc.lower()
-
     now = time.time()
 
-    # Cache miss atau cache expired
-    if domain not in _robots_cache or (now - _cache_timestamp.get(domain, 0)) > _CACHE_TTL_SECONDS:
-        robots_url = _get_robots_url(target_url)
-        if rate_limiter is not None:
-            rate_limiter.wait_if_needed(robots_url)
-        _robots_cache[domain] = _fetch_robots_txt(robots_url, timeout=timeout)
-        _cache_timestamp[domain] = now
+    with _robots_lock:
+        cached = _robots_cache.get(domain)
+        if (
+            cached is not None
+            and now - _cache_timestamp.get(domain, 0) <= config.ROBOTS_CACHE_TTL_SECONDS
+        ):
+            _robots_cache.move_to_end(domain)
+            return cached
 
-    return _robots_cache[domain]
+    robots_url = _get_robots_url(target_url)
+    if rate_limiter is not None:
+        rate_limiter.wait_if_needed(robots_url)
+    parser = _fetch_robots_txt(robots_url, timeout=timeout)
+    fetched_at = time.time()
+
+    with _robots_lock:
+        # Thread lain mungkin sudah mengisi domain ini selama fetch.
+        cached = _robots_cache.get(domain)
+        if (
+            cached is not None
+            and fetched_at - _cache_timestamp.get(domain, 0) <= config.ROBOTS_CACHE_TTL_SECONDS
+        ):
+            _robots_cache.move_to_end(domain)
+            return cached
+
+        _robots_cache[domain] = parser
+        _robots_cache.move_to_end(domain)
+        _cache_timestamp[domain] = fetched_at
+        while len(_robots_cache) > config.ROBOTS_CACHE_MAX_ENTRIES:
+            oldest, _ = _robots_cache.popitem(last=False)
+            _cache_timestamp.pop(oldest, None)
+        return parser
 
 
 def is_url_allowed(

@@ -17,14 +17,15 @@ from starlette.concurrency import run_in_threadpool
 
 import config
 import oplog
-from agent.planner import AgentTimeoutError
 from main import build_system_prompt, define_agent, load_llm, run_agent, setup_tracing
 from policy.inbound_rate_limit import (
     RateLimitDecision,
     RateLimiterProtocol,
     build_rate_limiter,
 )
+from run_context import AgentTimeoutError
 from tools.fetch import fetcher_cleanup
+from tools.search import validate_search_provider
 
 _request_id: ContextVar[str | None] = ContextVar("api_request_id", default=None)
 
@@ -157,6 +158,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         setup_tracing()
+        validate_search_provider()
         limiter = rate_limiter
         owns_limiter = False
         if limiter is None:

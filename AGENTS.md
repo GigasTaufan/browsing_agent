@@ -41,10 +41,11 @@ Bahasa utama untuk komentar, docstring, dan dokumentasi adalah **Bahasa Indonesi
 browsing_agent/
 ├── main.py                      # CLI entry point: LLM, tracing, system prompt, agent loop
 ├── api.py                       # FastAPI app factory: auth bearer, rate limit, concurrency cap
+├── run_context.py               # Per-run state netral: tool limits, evidence, blocked domains
+├── models.py                    # Model domain bersama (ExtractedPage)
 ├── oplog.py                     # Structured operational log (JSON lines ke stderr)
 ├── config.py                    # Load .env, fail-fast validation
 ├── agent/
-│   ├── planner.py               # Per-run state (ContextVar): tool limits, evidence, blocked domains
 │   ├── research.py              # Plan → select → review loop; kuota per run
 │   └── synthesis.py             # Sintesis jawaban + validasi citations
 ├── tools/
@@ -65,7 +66,7 @@ browsing_agent/
 ├── searxng/settings.yml         # Konfigurasi SearXNG (JSON format)
 ├── tests/                       # pytest (unit + integration nginx)
 ├── docs/
-│   ├── adr/                     # ADR-0001..0015 (state, fetch, nginx, rate limit, SSRF, egress, UI/metrics, timeout, ops)
+│   ├── adr/                     # ADR-0001..0017 (state, fetch, nginx, rate limit, SSRF, egress, UI/metrics, timeout, ops, limits, layering)
 │   ├── PRD.md
 │   ├── plan_upgrade.md          # Roadmap ADLC
 │   └── RUNBOOK.md               # Operasional stack
@@ -161,6 +162,8 @@ Keputusan arsitektur signifikan didokumentasi di `docs/adr/`:
 - ADR-0013 — kunci akses UI dan autentikasi metrics
 - ADR-0014 — deadline request agent dan timeout browser
 - ADR-0015 — readiness, request ID, dan hardening operasional
+- ADR-0016 — limiter inbound wajib dan batas ukuran request/response
+- ADR-0017 — run context netral, fetch paralel, cache robots, registry provider
 
 # Release Process
 

@@ -19,10 +19,10 @@ from langchain.agents import create_agent
 from langchain_openai import AzureChatOpenAI, ChatOpenAI
 
 import config
-from agent.planner import AgentRunResult, AgentRunState, AgentTimeoutError
 from agent.research import ResearchError, collect_evidence
 from agent.synthesis import finalize_answer, invoke_synthesis
 from policy.guardrails import is_query_blocked
+from run_context import AgentRunResult, AgentRunState, AgentTimeoutError
 from tools.fetch import fetcher_cleanup
 
 _mlflow = None

@@ -19,10 +19,11 @@ Agen browsing web yang aman, modular, dan legal-compliant untuk menjawab pertany
 browsing_agent/
 ├── main.py              # Entry point CLI
 ├── api.py               # FastAPI app factory + endpoint
+├── run_context.py       # Per-run state netral: tool limits, evidence store
+├── models.py            # Model domain bersama (ExtractedPage)
 ├── oplog.py             # Structured operational log
 ├── config.py            # Environment & settings (fail-fast)
 ├── agent/
-│   ├── planner.py       # Per-run state: tool limits, evidence store
 │   ├── research.py      # Riset iteratif: plan, select, review
 │   └── synthesis.py     # Sintesis jawaban + validasi citations
 ├── tools/
@@ -143,7 +144,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `MLFLOW_CONTAINER_TRACKING_URI` | `http://host.docker.internal:5000` | API container menuju host via host-gateway (wajib di `.env` untuk Compose); allowlist server harus mengizinkan `host.docker.internal:5000` |
 | `MLFLOW_HTTP_TIMEOUT` | `5` | Timeout REST call MLflow (detik) |
 | `MLFLOW_PREFLIGHT_TIMEOUT` | `2.0` | Timeout pre-flight TCP check MLflow saat startup (detik) |
-| `SEARCH_PROVIDER` | `searxng` | Provider pencarian: `duckduckgo` \| `searxng` |
+| `SEARCH_PROVIDER` | `searxng` | Provider pencarian terdaftar; bawaan `duckduckgo` / `searxng`, kustom lewat registry |
 | `SEARXNG_BASE_URL` | `http://searxng:8080` | Base URL SearXNG JSON API (wajib di `.env`) |
 | `SEARCH_FALLBACK_ENABLED` | `true` | Fallback ke provider lain jika provider utama gagal |
 | `SEARXNG_SECRET` | `replace-with-random-searxng-secret` | Secret session SearXNG (Compose) |
@@ -173,6 +174,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | `RATE_LIMIT_PER_DOMAIN_SECONDS` | `1.0` | Delay antar request ke domain sama (detik) |
 | `ROBOTS_FAIL_OPEN` | `true` | `true`: izinkan jika robots.txt gagal di-fetch (non-404); `false`: tolak |
 | `ROBOTS_CACHE_TTL_SECONDS` | `3600` | TTL cache robots.txt per domain (detik) |
+| `ROBOTS_CACHE_MAX_ENTRIES` | `1000` | Batas jumlah domain di cache robots.txt (LRU) |
 | `GUARDRAIL_BLOCKED_DOMAINS` | `bca.co.id,...` | Domain sensitif yang ditolak (per label/subdomain) |
 | `GUARDRAIL_BLOCKED_PATH_SEGMENTS` | `login,signin,auth,admin` | Segmen path yang ditolak |
 | `EVIDENCE_HASH_CHARS` | `500` | Jumlah karakter main_text untuk hash dedup evidence |

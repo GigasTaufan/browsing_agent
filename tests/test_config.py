@@ -26,6 +26,7 @@ _REQUIRED_VARS = [
     "RATE_LIMIT_PER_DOMAIN_SECONDS",
     "ROBOTS_FAIL_OPEN",
     "ROBOTS_CACHE_TTL_SECONDS",
+    "ROBOTS_CACHE_MAX_ENTRIES",
     "SEARCH_PROVIDER",
     "SEARCH_FALLBACK_ENABLED",
     "MLFLOW_TRACING_ENABLED",
@@ -263,11 +264,12 @@ def test_complete_azure_credentials_allow_startup_without_modelhub(monkeypatch):
     assert reloaded.AZURE_OPENAI_API_KEY == _VALID_AZURE_KEY
 
 
-def test_unknown_search_provider_fails_fast(monkeypatch):
+def test_unknown_search_provider_is_validated_at_startup_runtime(monkeypatch):
     monkeypatch.setenv("SEARCH_PROVIDER", "google")
 
-    with pytest.raises(ValueError, match="SEARCH_PROVIDER"):
-        importlib.reload(config)
+    reloaded = importlib.reload(config)
+
+    assert reloaded.SEARCH_PROVIDER == "google"
 
 
 def test_tuning_values_are_parsed_from_env(monkeypatch):
@@ -478,4 +480,20 @@ def test_nonpositive_size_limit_rejected(monkeypatch, name):
     monkeypatch.setenv(name, "0")
 
     with pytest.raises(ValueError, match=name):
+        importlib.reload(config)
+
+
+def test_searxng_provider_requires_base_url(monkeypatch):
+    monkeypatch.setenv("SEARCH_PROVIDER", "searxng")
+    monkeypatch.setenv("SEARXNG_BASE_URL", "")
+
+    with pytest.raises(ValueError, match="SEARXNG_BASE_URL wajib"):
+        importlib.reload(config)
+
+
+def test_searxng_provider_rejects_invalid_base_url(monkeypatch):
+    monkeypatch.setenv("SEARCH_PROVIDER", "searxng")
+    monkeypatch.setenv("SEARXNG_BASE_URL", "ftp://searxng:8080")
+
+    with pytest.raises(ValueError, match="URL http"):
         importlib.reload(config)

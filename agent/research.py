@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 import config
 import oplog
-from agent.planner import AgentTimeoutError, ToolLimitReached, get_run_state
 from policy.guardrails import is_query_blocked
+from run_context import AgentTimeoutError, ToolLimitReached, get_run_state
 from storage.evidence import EvidenceItem
 from tools.fetch import browse_tool
 from tools.search import SearchResult, search_web

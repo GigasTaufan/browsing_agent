@@ -1,12 +1,12 @@
 """
-Unit test untuk agent/planner.py — tool limit reset per query.
+Unit test run context — tool limit reset per query.
 """
 
 import time
 
 import pytest
 
-from agent.planner import (
+from run_context import (
     AgentRunState,
     AgentTimeoutError,
     ToolLimitReached,
@@ -52,8 +52,8 @@ def test_urls_fetched_tracking():
 
 
 def test_cli_renders_inline_references_and_structured_sources():
-    from agent.planner import AgentRunResult
     from main import _render_cli_result
+    from run_context import AgentRunResult
     from storage.evidence import EvidenceItem
 
     result = AgentRunResult(

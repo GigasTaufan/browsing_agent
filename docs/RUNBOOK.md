@@ -28,7 +28,7 @@ Hentikan staging dengan `COMPOSE_PROJECT_NAME=browsing-agent-staging docker comp
 
 1. `git pull` di mesin deploy.
 2. `docker compose up -d --build` (api di-rebuild; nginx re-resolve otomatis ≤10s).
-3. Verifikasi: `curl http://localhost:8080/healthz/ready` → `ok` (proxy ke API `/readyz`, termasuk ping Redis); `curl http://localhost:8080/healthz`
+3. Verifikasi: `curl --fail-with-body http://localhost:8080/healthz/ready` → `{"status":"ready"}` (proxy ke API `/readyz`, termasuk ping Redis); `curl http://localhost:8080/healthz`
    hanya menandakan Nginx hidup; `docker compose ps` semua Up (Redis healthy).
 4. Smoke UI: `curl --fail-with-body -X POST http://localhost:8080/ui-api/v1/ask -H 'Authorization: Bearer <UI_API_KEY>' -H 'Content-Type: application/json' -d '{"question":"Apa perkembangan terbaru energi surya?"}'` → jawaban + citations; tanpa header = 401.
    Smoke metrics: `curl --fail-with-body -H 'Authorization: Bearer <API_KEY>' http://localhost:8080/api/metrics`.
@@ -87,7 +87,8 @@ Aksi: set `SEARCH_PROVIDER=searxng` di `.env` (atau biarkan fallback aktif —
 
 ### Redis down
 Gejala: `rate_limit.redis_error` di log; `POST /api/v1/ask` membalas **503**
-`dependency_unavailable` (fail-closed, ADR-0006). `/healthz` tetap 200.
+`dependency_unavailable` (fail-closed, ADR-0006). `/healthz` tetap 200, tetapi
+`/healthz/ready` membalas 503 dan container API/Nginx berstatus unhealthy.
 Aksi: `docker compose restart redis`.
 
 ### Metrik menunjukkan 503 dependency_unavailable

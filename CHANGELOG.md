@@ -15,7 +15,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - `/metrics` memerlukan bearer API key; `/api/metrics` meneruskan `Authorization` (ADR-0013).
 - `/readyz` memeriksa Redis; `/healthz/ready` dan healthcheck API memakai endpoint itu (ADR-0015).
 - `X-Request-ID` disertakan pada respons; `api.request`/`api.error` mencatat `request_id` (ADR-0015).
-- Compose menambahkan restart/init/healthcheck/redis dependency/log rotation/mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
+- Compose menambahkan init, healthcheck Redis/SearXNG, dependency API→Redis, log rotation, dan mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
 - Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
 
 ### Changed

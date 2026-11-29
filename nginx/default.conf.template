@@ -19,7 +19,7 @@ server {
         add_header Content-Type text/plain;
     }
 
-    # Readiness: 200 hanya jika API hidup (health check port publish memakai ini).
+    # Readiness: 200 hanya jika API /readyz dan Redis siap.
     location = /healthz/ready {
         access_log off;
         proxy_pass $api_upstream/readyz;

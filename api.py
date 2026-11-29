@@ -68,7 +68,6 @@ def _rejected(
     code: str,
     message: str,
     started: float,
-    request_id: str | None = None,
 ) -> JSONResponse:
     """Tutup request yang ditolak (setelah auth lolos) dan kembalikan envelope error."""
     return _finish(
@@ -77,7 +76,6 @@ def _rejected(
         started,
         status_code=status_code,
         body=_error(code, message),
-        request_id=request_id,
     )
 
 
@@ -88,7 +86,6 @@ def _finish(
     *,
     status_code: int,
     body: dict,
-    request_id: str | None = None,
 ) -> JSONResponse:
     """Tutup satu request: hitung metrik + event log dengan durasi."""
     duration_seconds = time.monotonic() - started
@@ -98,11 +95,9 @@ def _finish(
     duration["count"] += 1
     duration["sum"] += duration_seconds
     duration["max"] = max(duration["max"], duration_seconds)
-    if request_id is None:
-        request_id = _request_id.get()
     oplog.log_event(
         "api.request",
-        request_id=request_id,
+        request_id=_request_id.get(),
         outcome=outcome,
         status=status_code,
         duration_ms=round(duration_seconds * 1000),

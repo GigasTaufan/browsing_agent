@@ -222,6 +222,79 @@ def test_error_event_has_request_id_and_class(api_client, monkeypatch):
     assert "private backend detail" not in str(events)
 
 
+def _assert_request_id(response):
+    request_id = response.headers["X-Request-ID"]
+    assert len(request_id) == 12
+    assert all(character in "0123456789abcdef" for character in request_id)
+    return request_id
+
+
+def test_request_id_header_on_success_401_422_and_504(api_client):
+    client, agent, _ = api_client
+
+    valid = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": "Question"},
+    )
+    missing = client.post("/api/v1/ask", json={"question": "Question"})
+    blank = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": " "},
+    )
+    agent.error = AgentTimeoutError("deadline")
+    timeout = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": "Question"},
+    )
+
+    assert [item.status_code for item in (valid, missing, blank, timeout)] == [
+        200,
+        401,
+        422,
+        504,
+    ]
+    ids = {_assert_request_id(item) for item in (valid, missing, blank, timeout)}
+    assert len(ids) == 4
+
+
+def test_client_supplied_request_id_is_ignored(api_client):
+    client, _, _ = api_client
+
+    response = client.post(
+        "/api/v1/ask",
+        headers={
+            "Authorization": f"Bearer {API_KEY}",
+            "X-Request-ID": "attacker-controlled",
+        },
+        json={"question": "Question"},
+    )
+
+    assert _assert_request_id(response) != "attacker-controlled"
+
+
+def test_readyz_ping_exception_returns_503(monkeypatch):
+    class RaisingPingLimiter(PingLimiter):
+        async def ping(self) -> bool:
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr(config, "API_ALLOWED_KEYS", (API_KEY,))
+    monkeypatch.setattr(config, "RATE_LIMIT_REDIS_URL", None)
+
+    with TestClient(
+        create_app(
+            agent_factory=lambda: StubAgent(),
+            rate_limiter=RaisingPingLimiter(True),
+        )
+    ) as client:
+        response = client.get("/readyz")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "not_ready", "dependency": "redis"}
+
+
 def test_agent_timeout_returns_504(api_client):
     client, agent, _ = api_client
     agent.error = AgentTimeoutError("deadline")

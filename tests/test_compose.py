@@ -117,10 +117,19 @@ def test_api_reliability_and_readiness_contract():
     rendered = compose_config("config", "--format", "json")
     api = rendered["services"]["api"]
     redis = rendered["services"]["redis"]
+    nginx = rendered["services"]["nginx"]
+    searxng = rendered["services"]["searxng"]
 
     assert "/readyz" in api["healthcheck"]["test"][-1]
     assert api["depends_on"]["redis"]["condition"] == "service_healthy"
+    assert "searxng" not in api["depends_on"]
     assert api["restart"] == "unless-stopped"
     assert api["init"] is True
+    assert api["security_opt"] == ["no-new-privileges:true"]
+    assert int(api["mem_limit"]) == 2 * 1024**3
     assert api["logging"]["options"]["max-size"] == "10m"
     assert redis["healthcheck"]["test"] == ["CMD", "redis-cli", "ping"]
+    assert int(redis["mem_limit"]) == 256 * 1024**2
+    assert "healthz/ready" in nginx["healthcheck"]["test"][-1]
+    assert nginx["logging"]["options"]["max-file"] == "3"
+    assert "127.0.0.1:8080" in searxng["healthcheck"]["test"][-1]

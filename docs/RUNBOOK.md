@@ -51,12 +51,13 @@ Secret (API key, UI key, provider key, `SEARXNG_SECRET`) harus minimal 32 karakt
 minimal 8 karakter unik, dan bukan placeholder. Startup menolak nilai template
 `.env.example`; key lama yang pendek harus dirotasi.
 
-Rotasi `UI_TO_API_KEY` (service Nginx→API) mengubah akses UI: ganti nilai di `.env`
-→ `docker compose up -d --force-recreate nginx api`.
-`UI_API_KEY` bersifat registrasi/legacy: browser tidak mengirimnya dan template Nginx
-tidak memakainya, sehingga rotasi key itu tidak mengubah akses UI. Selama tercantum di
-`API_ALLOWED_KEYS`, key tersebut masih berlaku sebagai bearer untuk `/api/`.
-Tidak perlu redeploy frontend (key tidak pernah ada di aset statis).
+`UI_API_KEY` dan `UI_TO_API_KEY` juga harus memakai karakter aman
+`[A-Za-z0-9._~+/=-]` agar tidak menyuntik konfigurasi Nginx.
+
+Rotasi `UI_API_KEY` mengubah akses UI: ganti nilai di `.env` →
+`docker compose up -d --force-recreate nginx api`, lalu pengguna memasukkan kunci
+baru di form. Rotasi `UI_TO_API_KEY` (service Nginx→API) juga memerlukan recreate
+`nginx` dan `api`. Tidak perlu redeploy frontend (key tidak pernah ada di aset statis).
 
 ## 4. Observability
 
@@ -68,8 +69,8 @@ Tidak perlu redeploy frontend (key tidak pernah ada di aset statis).
 - **Log operasional**: stderr container api berisi JSON lines dari `oplog`
   (`api.request` per request: `outcome`, `status`, `duration_ms`; `rate_limit.redis_error`):
   `docker compose logs api | grep '"event"'`.
-- **Metrik**: `curl http://localhost:8080/api/metrics` (route khusus di Nginx, bukan prefix `/api/`)
-  → counter `browsing_agent_requests_total{outcome}` + ringkasan durasi (ADR-0010).
+- **Metrik**: `curl -H 'Authorization: Bearer <API_KEY>' http://localhost:8080/api/metrics` (route khusus di Nginx, bukan prefix `/api/`)
+  → counter `browsing_agent_requests_total{outcome}` + ringkasan durasi; tanpa/keliru key = 401 (ADR-0010, ADR-0013).
 - **Log aplikasi**: `docker compose logs api` (UX print + uvicorn access log).
 
 ## 5. Kegagalan Umum & Pemulihan

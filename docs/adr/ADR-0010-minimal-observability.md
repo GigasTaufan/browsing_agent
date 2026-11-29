@@ -35,3 +35,10 @@ Audit M0 mengoreksi dua klaim pada Decision yang tidak sesuai implementasi:
 Keputusan lain—tanpa dependency baru, metrik in-process, dan `/metrics` tanpa auth—
 tetap berlaku. Menambahkan `key_hash` atau menyimpan alasan kegagalan per request
 memerlukan ADR baru.
+
+## Amendment 2026-11-29
+
+`/metrics` kini memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS`. Nginx
+`/api/metrics` meneruskan `Authorization`; request tanpa/keliru key mendapat 401.
+Pernyataan “`/metrics` tanpa auth” pada amendment sebelumnya digantikan. `/healthz`
+dan `/healthz/ready` tetap publik.

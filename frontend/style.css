@@ -14,7 +14,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
-button, textarea { font: inherit; }
+button, textarea, input { font: inherit; }
 .page-shell { width: min(100% - 40px, 780px); margin: 0 auto; padding: 72px 0 36px; }
 .masthead { margin-bottom: 38px; }
 .eyebrow { margin: 0 0 12px; color: var(--green); font-size: .73rem; font-weight: 700; letter-spacing: .13em; }
@@ -27,6 +27,9 @@ h1 { max-width: 700px; margin-bottom: 14px; font-size: clamp(2.25rem, 6vw, 3.6re
 .question-panel h2, .result-panel h2, .error-panel h2 { margin-bottom: 21px; font-size: 1.65rem; font-weight: 500; }
 label { display: block; margin-bottom: 9px; font-size: .87rem; font-weight: 600; }
 textarea { display: block; width: 100%; min-height: 112px; resize: vertical; padding: 14px 15px; border: 1px solid #cfd9d2; border-radius: 9px; outline: none; color: inherit; background: #fcfdfb; line-height: 1.55; }
+input[type="password"] { display: block; width: 100%; margin-bottom: 16px; padding: 12px 15px; border: 1px solid #cfd9d2; border-radius: 9px; outline: none; color: inherit; background: #fcfdfb; }
+input[type="password"]:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgb(23 107 85 / 12%); }
+input[type="password"]:disabled { opacity: .65; }
 textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgb(23 107 85 / 12%); }
 textarea:disabled { opacity: .65; }
 .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 18px; }

@@ -11,11 +11,14 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - Startup menolak API/UI/provider/SearXNG secret yang placeholder, <32 karakter, atau <8 karakter unik.
 - HTTP dan robots.txt memvalidasi setiap hop redirect; Selenium hanya membuka URL final tervalidasi dan memeriksa `current_url` sebelum evidence disimpan.
 - HttpFetcher (httpx) dan Chrome memakai egress proxy lokal dengan DNS pinning; target privat/metadata ditolak sebelum koneksi (ADR-0012).
+- `/ui-api/` mewajibkan `UI_API_KEY`; UI meminta kunci akses dan mengirim bearer tanpa menanamkannya di aset statis (ADR-0013).
+- `/metrics` memerlukan bearer API key; `/api/metrics` meneruskan `Authorization` (ADR-0013).
 - Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
 
 ### Changed
 
 - **BREAKING**: `FETCH_MAX_REDIRECTS` wajib di `.env` (referensi 5); secret lama yang pendek harus dirotasi.
+- **BREAKING**: pengguna UI harus memasukkan `UI_API_KEY` di form; scraper metrics harus mengirim bearer key. `UI_API_KEY`/`UI_TO_API_KEY` dibatasi ke karakter Nginx-safe.
 
 ## [2.0.0] - 2026-11-28
 

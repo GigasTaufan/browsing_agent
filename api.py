@@ -203,7 +203,8 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/metrics", response_class=PlainTextResponse)
-    async def metrics() -> str:
+    async def metrics(authorization: str | None = Header(default=None)) -> str:
+        _authenticate(authorization)
         # Counter dibaca/ditulis tanpa await di antara -> konsisten di event loop.
         return _render_metrics(app.state.metrics)
 

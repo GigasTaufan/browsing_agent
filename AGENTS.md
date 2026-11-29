@@ -65,7 +65,7 @@ browsing_agent/
 ├── searxng/settings.yml         # Konfigurasi SearXNG (JSON format)
 ├── tests/                       # pytest (unit + integration nginx)
 ├── docs/
-│   ├── adr/                     # ADR-0001..0012 (state, fetch, nginx, robots, rate limit, SSRF, observability, egress)
+│   ├── adr/                     # ADR-0001..0013 (state, fetch, nginx, rate limit, SSRF, egress, UI/metrics auth)
 │   ├── PRD.md
 │   ├── plan_upgrade.md          # Roadmap ADLC
 │   └── RUNBOOK.md               # Operasional stack
@@ -127,6 +127,7 @@ uv run python -m pytest tests/
 - **robots.txt**: Dicek sebelum fetch; kebijakan fail-open/closed via `ROBOTS_FAIL_OPEN` (ADR-0004).
 - **Rate limiting**: Outbound per-domain delay; inbound per-API-key via Redis, fail-closed 503 (ADR-0006).
 - **Input validation**: Guardrails (automation/bypass sesuai PRD, URL internal/privat ditolak — ADR-0007/0008, redirect divalidasi per hop — ADR-0011, egress proxy/DNS pinning — ADR-0012) + panjang pertanyaan (`MAX_QUESTION_LENGTH`).
+- **UI/metrics auth**: `UI_API_KEY` divalidasi Nginx; `/metrics` memakai bearer API key dan `/api/metrics` meneruskan `Authorization` (ADR-0013).
 - **Privasi trace**: span `browsing_agent.request` menyimpan pertanyaan dan jawaban akhir mentah di MLflow; batasi akses dan retensi sesuai kebijakan data.
 - **Safe crawling policy**: Tidak ada proxy rotation, fingerprint spoofing, CAPTCHA/paywall bypass. Dilarang keras.
 - **Browser isolation**: Selenium headless via `ChromeDriverManager`.
@@ -157,6 +158,7 @@ Keputusan arsitektur signifikan didokumentasi di `docs/adr/`:
 - ADR-0010 — observability minimal (`/metrics`, event `api.request`)
 - ADR-0011 — validasi redirect HTTP/robots dan URL final browser
 - ADR-0012 — egress proxy lokal dengan DNS pinning
+- ADR-0013 — kunci akses UI dan autentikasi metrics
 
 # Release Process
 

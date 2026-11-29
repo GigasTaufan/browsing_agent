@@ -56,7 +56,7 @@ services:
       api:
         condition: service_healthy
     environment:
-      # ADR-0009: UI_API_KEY adalah kredensial registrasi/legacy; UI_TO_API_KEY
+      # ADR-0009/ADR-0013: UI_API_KEY divalidasi Nginx; UI_TO_API_KEY
       # disuntik Nginx ke /ui-api/ (key service).
       UI_API_KEY: ${UI_API_KEY:?Set UI_API_KEY in .env (copy .env.example first)}
       UI_TO_API_KEY: ${UI_TO_API_KEY:?Set UI_TO_API_KEY in .env (copy .env.example first)}

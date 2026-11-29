@@ -7,6 +7,7 @@ dibaca apa adanya dan divalidasi saat dipakai.
 """
 
 import os
+import re
 
 from dotenv import load_dotenv
 
@@ -74,6 +75,7 @@ def _require(names: list[str]) -> None:
 _MIN_SECRET_LENGTH = 32
 _MIN_SECRET_UNIQUE_CHARS = 8
 _PLACEHOLDER_MARKERS = ("replace-with", "your-", "changeme", "dummy", "placeholder")
+_NGINX_SAFE_KEY = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
 
 
 def _validate_secret(name: str, value: str) -> None:
@@ -89,6 +91,12 @@ def _validate_secret(name: str, value: str) -> None:
         raise ValueError(
             f"{name} tidak cukup acak; gunakan minimal {_MIN_SECRET_UNIQUE_CHARS} karakter unik."
         )
+
+
+def _validate_nginx_safe_key(name: str, value: str) -> None:
+    """Tolak karakter yang dapat menyuntik konfigurasi Nginx."""
+    if not _NGINX_SAFE_KEY.fullmatch(value):
+        raise ValueError(f"{name} mengandung karakter yang tidak aman untuk konfigurasi Nginx.")
 
 
 # --- Azure OpenAI (fallback, opsional; divalidasi saat dipakai) ---
@@ -185,9 +193,11 @@ if not UI_API_KEY:
         "Salin dari .env.example lalu sesuaikan nilainya."
     )
 _validate_secret("UI_API_KEY", UI_API_KEY)
+_validate_nginx_safe_key("UI_API_KEY", UI_API_KEY)
 # Key service Nginx -> API (ADR-0009); boleh sama dengan UI_API_KEY untuk deployment kecil.
 UI_TO_API_KEY = UI_TO_API_KEY or UI_API_KEY
 _validate_secret("UI_TO_API_KEY", UI_TO_API_KEY)
+_validate_nginx_safe_key("UI_TO_API_KEY", UI_TO_API_KEY)
 if UI_API_KEY not in API_ALLOWED_KEYS or UI_TO_API_KEY not in API_ALLOWED_KEYS:
     raise ValueError(
         "UI_API_KEY dan UI_TO_API_KEY harus tercantum di API_ALLOWED_KEYS agar Nginx "

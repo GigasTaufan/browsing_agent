@@ -26,13 +26,23 @@ def test_index_declares_form_and_mounts_app():
 
     assert 'id="question-form"' in html
     assert 'id="question"' in html
+    assert 'id="ui-key"' in html
+    assert 'type="password"' in html
     assert 'src="/app.js"' in html
     assert 'href="/style.css"' in html
     assert 'lang="id"' in html
 
 
+def test_app_js_sends_runtime_ui_key_header():
+    js = _read("app.js")
+
+    assert 'document.querySelector("#ui-key")' in js
+    assert "Authorization" in js
+    assert "Bearer" in js
+
+
 def test_app_js_calls_ui_api_endpoint_only():
-    """Frontend hanya boleh memanggil /ui-api/ (key disuntik Nginx, ADR-0003)."""
+    """Frontend hanya memanggil /ui-api/; UI key dari form, service key disuntik Nginx."""
     js = _read("app.js")
 
     assert "/ui-api/v1/ask" in js
@@ -47,7 +57,6 @@ def test_no_credentials_or_secrets_in_assets():
         "API_ALLOWED_KEYS",
         "MODELHUB_API_KEY",
         "AZURE_OPENAI_API_KEY",
-        "Bearer ",
         "sk-",
     ]
     for name in ASSETS:

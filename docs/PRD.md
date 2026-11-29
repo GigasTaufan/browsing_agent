@@ -510,7 +510,6 @@ stack ke jaringan tidak tepercaya sebelum M1 selesai.
 
 | ID | Severity | Isu | Target |
 |---|---|---|---|
-| SEC-03 | High | `/ui-api/` tidak diautentikasi di Nginx; `UI_API_KEY` tidak ditegakkan; kuota UI dibagi | M1 |
 | REL-01 | High | Budget retry fetch + LLM dapat melebihi timeout proxy 60 detik | M2 |
 | REL-03 | High | `driver.get` tidak memiliki page-load timeout | M2 |
 
@@ -520,5 +519,8 @@ redirect HTTP/robots (validasi per hop, final-URL browser preflight).
 **Ditutup di M1-B:** SEC-01 (egress proxy lokal + DNS pinning untuk HttpFetcher
 dan Chrome). Residual: kompromi renderer, kanal non-HTTP, dan proxy lokal tanpa
 autentikasi di `127.0.0.1`.
+
+**Ditutup di M1-C:** SEC-03 (UI key divalidasi Nginx) dan proteksi metrics
+(bearer API key; `/healthz` tetap publik).
 
 SLO, klasifikasi data, retensi, dan keputusan terbuka: `docs/GOVERNANCE.md`.

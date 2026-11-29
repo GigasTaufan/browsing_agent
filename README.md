@@ -123,7 +123,7 @@ Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `
 | Variabel | Default | Keterangan |
 |----------|---------|------------|
 | `API_ALLOWED_KEYS` | `replace-with-caller-key,replace-with-ui-key,replace-with-ui-to-api-key` | Caller key yang diterima; `UI_API_KEY` dan `UI_TO_API_KEY` wajib termasuk |
-| `UI_API_KEY` | `replace-with-ui-key` | Kredensial registrasi/legacy; **tidak dikirim browser dan tidak dipakai template Nginx**. Deployment **wajib** membatasi ingress (firewall/host bind); batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). |
+| `UI_API_KEY` | `replace-with-ui-key` | Kunci akses UI; dimasukkan operator di form dan divalidasi Nginx. Hanya karakter `[A-Za-z0-9._~+/=-]`. |
 | `UI_TO_API_KEY` | `replace-with-ui-to-api-key` | Key service Nginx → API |
 | `MODELHUB_API_KEY` | — (wajib untuk provider utama) | Jika diisi, aplikasi memakai ModelHub sebagai LLM utama |
 | `MODELHUB_BASE_URL` | `https://modelhub.example/v1` | Endpoint OpenAI-compatible ModelHub (dummy di template) |
@@ -208,7 +208,7 @@ docker compose ps
 docker compose down
 ```
 
-Buka halaman uji pada <http://localhost:8080/>. Form UI mengirim permintaan ke `/ui-api/v1/ask`; Nginx menyuntik `UI_TO_API_KEY` ke API dan key tidak ditanamkan di HTML/JavaScript. Browser tidak mengirim `UI_API_KEY`; template Nginx juga tidak memakainya, sehingga **tidak ada autentikasi UI**. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface, dan batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). Siapa pun yang dapat mengakses halaman uji dapat memakai API melalui halaman tersebut; batasi akses jaringan ke UI. Jangan publikasikan port ini ke internet. Nginx pada konfigurasi ini hanya HTTP; sediakan HTTPS pada reverse proxy/terminasi TLS yang tepercaya untuk trafik intranet, dan batasi akses ke jaringan yang memang diizinkan.
+Buka halaman uji pada <http://localhost:8080/>. Form UI meminta Kunci akses; browser mengirimnya sebagai bearer ke Nginx untuk `/ui-api/v1/ask`. Nginx memvalidasi `UI_API_KEY`, lalu menyuntik `UI_TO_API_KEY` ke API; kunci tidak ditanamkan di aset statis. Kunci UI tetap bersama, bukan identitas per pengguna. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface, dan batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). Pengguna harus mengetahui Kunci akses; tetap batasi akses jaringan ke UI. Jangan publikasikan port ini ke internet. Nginx pada konfigurasi ini hanya HTTP; sediakan HTTPS pada reverse proxy/terminasi TLS yang tepercaya untuk trafik intranet, dan batasi akses ke jaringan yang memang diizinkan.
 
 Caller API mengirim bearer key sendiri melalui endpoint Nginx `/api/v1/ask`:
 
@@ -219,16 +219,22 @@ curl --fail-with-body -X POST http://localhost:8080/api/v1/ask \
   -d '{"question":"Apa perkembangan terbaru energi surya?"}'
 ```
 
-Sukses menghasilkan JSON berisi `answer` dan `citations` (array citation dengan `id`, `url`, dan `snippet`). Key hilang/tidak sah menghasilkan HTTP `401`; pertanyaan kosong/terlalu panjang menghasilkan HTTP `422`; melewati rate limit HTTP `429` (`rate_limited` / `server_busy`); Redis tidak terjangkau HTTP `503` (`dependency_unavailable`, fail-closed — ADR-0006). Respons kegagalan agent menggunakan HTTP `500` dengan envelope `{"error":{"code":"internal_error","message":"Terjadi kesalahan internal."}}`. Endpoint health publik Nginx: `/healthz` (Nginx hidup) dan `/healthz/ready` (200 hanya jika API hidup). Metrik `/api/metrics` menyediakan `browsing_agent_requests_total{outcome}` dan ringkasan durasi (ADR-0010).
+Sukses menghasilkan JSON berisi `answer` dan `citations` (array citation dengan `id`, `url`, dan `snippet`). Key hilang/tidak sah menghasilkan HTTP `401`; pertanyaan kosong/terlalu panjang menghasilkan HTTP `422`; melewati rate limit HTTP `429` (`rate_limited` / `server_busy`); Redis tidak terjangkau HTTP `503` (`dependency_unavailable`, fail-closed — ADR-0006). Respons kegagalan agent menggunakan HTTP `500` dengan envelope `{"error":{"code":"internal_error","message":"Terjadi kesalahan internal."}}`. Endpoint health publik Nginx: `/healthz` (Nginx hidup) dan `/healthz/ready` (200 hanya jika API hidup). Metrik `/api/metrics` memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS` dan menyediakan `browsing_agent_requests_total{outcome}` serta ringkasan durasi (ADR-0010, ADR-0013):
+
+```bash
+curl --fail-with-body http://localhost:8080/api/metrics \
+  -H 'Authorization: Bearer GANTI_DENGAN_CALLER_KEY'
+```
 
 Jangan gunakan kredensial provider nyata dalam pengujian. Tes unit API memakai agent stub dan tidak menghubungi provider.
 
 ### Batasan keamanan
 
 - Jaringan API tidak dipublikasikan langsung ke host; akses caller dilakukan lewat Nginx.
-- `/api/` meneruskan header `Authorization` caller apa adanya, sedangkan `/ui-api/` menggunakan `UI_TO_API_KEY` dari environment Nginx (ADR-0009).
+- `/api/` meneruskan header `Authorization` caller apa adanya; `/ui-api/` memvalidasi `UI_API_KEY` lalu menggunakan `UI_TO_API_KEY` (ADR-0009, ADR-0013).
 - Redirect HTTP/robots divalidasi per hop; HttpFetcher (httpx) dan Chrome memakai egress proxy lokal yang me-resolve sekali, memvalidasi, dan connect ke IP publik yang di-pin; host privat/metadata ditolak sebelum koneksi (ADR-0011, ADR-0012). Residual: kompromi renderer, kanal non-HTTP, atau akses lokal ke proxy tanpa autentikasi.
-- Halaman UI merupakan halaman uji, bukan autentikasi pengguna. **Tidak ada autentikasi UI.** Semua pengakses dapat memakai API melalui `/ui-api/`; `UI_API_KEY` belum ditegakkan oleh Nginx dan tidak dikirim browser. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface. Batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2). Temuan terbuka: `docs/PRD.md` §12.
+- Halaman UI meminta Kunci akses bersama; Nginx menolak 401 tanpa kunci yang cocok. Ini bukan identitas per pengguna; rotasi `UI_API_KEY` mengharuskan pengguna memasukkan kunci baru. Deployment **wajib** membatasi ingress (firewall/host bind); Compose default menerbitkan port di semua interface. Batas ingress masih keputusan terbuka (`docs/GOVERNANCE.md` §5 #2).
+- `/api/metrics` memerlukan bearer key yang terdaftar di `API_ALLOWED_KEYS`; `/healthz` dan `/healthz/ready` tetap publik (ADR-0013).
 - Jangan mengekspos port HTTP `8080` ke jaringan yang tidak tepercaya. HTTPS intranet wajib disediakan oleh reverse proxy atau terminasi TLS di depan Nginx.
 - Trace MLflow `browsing_agent.request` menyimpan pertanyaan pengguna dan jawaban akhir mentah, serta metadata citation. Batasi akses dan retensi experiment sesuai kebijakan privasi data.
 

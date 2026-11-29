@@ -417,3 +417,35 @@ def test_fetch_max_redirects_parsed(monkeypatch):
     reloaded = importlib.reload(config)
 
     assert reloaded.FETCH_MAX_REDIRECTS == 7
+
+
+def test_ui_key_rejects_unsafe_nginx_characters(monkeypatch):
+    _isolate_env(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    unsafe = "ui-key-" + "a1b2c3d4" * 4 + ";"
+    monkeypatch.setenv("UI_API_KEY", unsafe)
+    monkeypatch.setenv("UI_TO_API_KEY", unsafe)
+
+    with pytest.raises(ValueError, match="tidak aman"):
+        importlib.reload(config)
+
+
+def test_ui_to_key_rejects_unsafe_nginx_characters(monkeypatch):
+    _isolate_env(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    monkeypatch.setenv("UI_TO_API_KEY", "ui-to-" + "a1b2c3d4" * 4 + "$")
+
+    with pytest.raises(ValueError, match="tidak aman"):
+        importlib.reload(config)
+
+
+def test_ui_key_accepts_base64_characters(monkeypatch):
+    _isolate_env(monkeypatch)
+    base64_key = "ui-key-" + "a1b2c3d4" * 3 + "+/="
+    monkeypatch.setenv("API_ALLOWED_KEYS", f"{_VALID_CALLER_KEY},{base64_key}")
+    monkeypatch.setenv("UI_API_KEY", base64_key)
+    monkeypatch.delenv("UI_TO_API_KEY", raising=False)
+
+    reloaded = importlib.reload(config)
+
+    assert reloaded.UI_API_KEY == base64_key

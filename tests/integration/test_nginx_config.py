@@ -35,15 +35,26 @@ def test_caller_ingress_forwards_auth_header_to_api():
 
 def test_ui_ingress_uses_server_key_and_never_serves_it_to_browser():
     config = NGINX_TEMPLATE.read_text(encoding="utf-8")
-    ui = _location_block(config, "/ui-api/")
+    start = config.index("location /ui-api/ {")
+    end = config.index("location / {", start)
+    ui = config[start:end]
 
     assert "rewrite ^/ui-api/(.*)$ /api/$1 break;" in ui
     assert "proxy_pass $api_upstream;" in ui
-    # ADR-0009: key service yang disuntik berbeda dari key browser.
+    # UI key browser divalidasi Nginx; key service tetap disuntik ke API.
+    assert 'if ($http_authorization != "Bearer ${UI_API_KEY}") {' in ui
+    assert "return 401" in ui
     assert 'proxy_set_header Authorization "Bearer ${UI_TO_API_KEY}";' in ui
-    assert "${UI_API_KEY}" not in config
     for asset in (FRONTEND / "index.html", FRONTEND / "app.js"):
         assert "UI_API_KEY" not in asset.read_text(encoding="utf-8")
+
+
+def test_metrics_ingress_forwards_auth_header_to_api():
+    config = NGINX_TEMPLATE.read_text(encoding="utf-8")
+    metrics = _location_block(config, "/api/metrics")
+
+    assert "proxy_pass $api_upstream/metrics;" in metrics
+    assert "proxy_set_header Authorization $http_authorization;" in metrics
 
 
 def test_readiness_proxies_api_health_instead_of_static_ok():
@@ -219,6 +230,31 @@ HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
                 }
             ],
         }
+
+        ui_unauth = docker(
+            "exec",
+            nginx_name,
+            "wget",
+            "-qO-",
+            '--post-data={"question":"Ingress smoke question"}',
+            "--header=Content-Type: application/json",
+            "http://127.0.0.1/ui-api/v1/ask",
+            check=False,
+        )
+        assert ui_unauth.returncode != 0
+        assert "401" in ui_unauth.stderr
+
+        ui_result = docker(
+            "exec",
+            nginx_name,
+            "wget",
+            "-qO-",
+            '--post-data={"question":"Ingress smoke question"}',
+            f"--header=Authorization: Bearer {caller_key}",
+            "--header=Content-Type: application/json",
+            "http://127.0.0.1/ui-api/v1/ask",
+        )
+        assert json.loads(ui_result.stdout) == json.loads(result.stdout)
     finally:
         docker("rm", "--force", nginx_name, check=False)
         docker("rm", "--force", stub_name, check=False)

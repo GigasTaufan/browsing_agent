@@ -221,3 +221,43 @@ def test_relay_limited_passes_through_under_cap():
     assert total == 80
     assert capped is False
     assert b"".join(written) == b"a" * 40 + b"b" * 40
+
+
+def test_http_response_is_capped_at_proxy(tmp_path, monkeypatch):
+    (tmp_path / "big.txt").write_bytes(b"x" * 500)
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        lambda *args, **kwargs: _QuietHandler(*args, directory=str(tmp_path), **kwargs),
+    )
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    target_port = server.server_address[1]
+
+    def fake_resolve(url):
+        return "example.com", target_port, "127.0.0.1"
+
+    monkeypatch.setattr(egress, "resolve_url_target", fake_resolve)
+    monkeypatch.setattr(egress.config, "FETCH_MAX_RESPONSE_BYTES", 120)
+    proxy = egress.EgressProxy()
+    try:
+        with socket.create_connection(proxy.address, timeout=2) as sock:
+            sock.sendall(
+                b"GET http://example.com/big.txt HTTP/1.1\r\n"
+                b"Host: example.com\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            chunks = []
+            while True:
+                data = sock.recv(65536)
+                if not data:
+                    break
+                chunks.append(data)
+    finally:
+        proxy.close()
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2)
+
+    response = b"".join(chunks)
+    assert len(response) == 120
+    assert response.count(b"x") < 500

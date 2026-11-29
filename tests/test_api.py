@@ -190,6 +190,21 @@ def test_agent_timeout_returns_504(api_client):
     assert 'browsing_agent_requests_total{outcome="timeout"} 1' in metrics
 
 
+def test_expired_agent_deadline_returns_504_without_running_agent(api_client, monkeypatch):
+    client, agent, _ = api_client
+    monkeypatch.setattr(config, "AGENT_REQUEST_TIMEOUT", 0)
+
+    response = client.post(
+        "/api/v1/ask",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        json={"question": "Question"},
+    )
+
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "request_timeout"
+    assert agent.calls == []
+
+
 def test_health_check_is_public_and_does_not_expose_configuration(api_client):
     client, _, _ = api_client
 

@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, development]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -86,3 +87,67 @@ jobs:
 
       - name: Build API image
         run: docker build .
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [quality, eval, security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Validate release metadata
+        run: python scripts/check_release.py --tag "$GITHUB_REF_NAME" --notes-out release-notes.md
+
+      - name: Build release image
+        run: docker build -t "browsing-agent:${GITHUB_REF_NAME}" .
+
+      - name: Scan image (blocking)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "browsing-agent:${{ github.ref_name }}"
+          severity: "CRITICAL,HIGH"
+          exit-code: "1"
+          ignore-unfixed: false
+          format: table
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: "browsing-agent:${{ github.ref_name }}"
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.spdx.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push versioned and latest image
+        run: |
+          IMAGE=$(echo "ghcr.io/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          docker tag "browsing-agent:${GITHUB_REF_NAME}" "${IMAGE}:${GITHUB_REF_NAME}"
+          docker push "${IMAGE}:${GITHUB_REF_NAME}"
+          docker tag "browsing-agent:${GITHUB_REF_NAME}" "${IMAGE}:latest"
+          docker push "${IMAGE}:latest"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          files: sbom.spdx.json

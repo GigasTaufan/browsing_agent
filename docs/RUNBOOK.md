@@ -42,7 +42,7 @@ perlu isolasi akses lebih ketat.
 Mount aset memakai SELinux shared `:z`. Tes Nginx hanya me-mount salinan sementara;
 menjalankan pytest tidak mengganti label frontend/config stack lokal yang sedang berjalan.
 
-## 3. Kredensial & Environment
+## 4. Kredensial & Environment
 
 Wajib di `.env` (gitignored): `MODELHUB_API_KEY` (atau kredensial Azure), `API_ALLOWED_KEYS`,
 `UI_API_KEY`, `UI_TO_API_KEY`. `config.py` memvalidasi semuanya saat startup (fail-fast);
@@ -167,3 +167,16 @@ uv run --no-sync ruff check . && uv run --no-sync ruff format --check . \
 CI (GitHub Actions / GitLab CI) menjalankan hal yang sama pada setiap push,
 mengunggah `coverage.xml` sebagai artifact, dan menjalankan job `eval` terpisah
 dengan grup dependency `eval` (`pytest` evaluasi + `python -m evals validate`).
+
+## 8. Rilis Otomatis
+
+Push tag `vX.Y.Z` memicu workflow rilis. Sebelum tag:
+
+```bash
+uv run --no-sync python scripts/check_release.py --tag vX.Y.Z
+```
+
+Workflow membangun image, memindai `CRITICAL,HIGH` dengan Trivy (blocking),
+membuat SBOM SPDX, mendorong image ke registry, dan membuat release notes dari
+`CHANGELOG.md`. Rincian registry, kebijakan kerentanan, dan rollback ada di
+`docs/RELEASE.md`.

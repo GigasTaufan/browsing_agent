@@ -18,6 +18,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - API menolak startup tanpa inbound rate limiter (`RATE_LIMIT_REDIS_URL`); request >`MAX_REQUEST_BYTES` ditolak 413, dan egress proxy memotong respons >`FETCH_MAX_RESPONSE_BYTES` (ADR-0016).
 - CI mengunggah `coverage.xml`, menaikkan ambang coverage ke 84%, menjalankan job `eval` dengan grup `eval`, dan memeriksa body fungsi pada `agent`/`tools` (`check_untyped_defs`). Test regresi keamanan tetap mencakup redirect privat, placeholder secret, auth metrics, dan timeout (M3).
 - Run context dipindah ke modul netral; `tools` tidak lagi mengimpor `agent`, `storage` tidak mengimpor `tools`, HTTP client per thread menghapus serialisasi fetch, cache robots dibatasi LRU, dan provider pencarian memakai registry dengan validasi SearXNG saat startup (ADR-0017).
+- Tag `vX.Y.Z` memicu rilis otomatis: validasi tag/pyproject/CHANGELOG, build dan push image GHCR/GitLab, Trivy blocking `CRITICAL,HIGH`, SBOM SPDX, serta GitHub/GitLab release notes (M5, `docs/RELEASE.md`).
 - Compose menambahkan init, healthcheck Redis/SearXNG, dependency API→Redis, log rotation, dan mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
 - Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
 

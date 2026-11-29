@@ -108,7 +108,7 @@ jobs:
         run: docker build -t "browsing-agent:${GITHUB_REF_NAME}" .
 
       - name: Scan image (blocking)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "browsing-agent:${{ github.ref_name }}"
           severity: "CRITICAL,HIGH"

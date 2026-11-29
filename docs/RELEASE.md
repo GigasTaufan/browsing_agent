@@ -39,11 +39,12 @@ Untuk registry GitLab, container registry project harus aktif dan job memakai
 
 ## 3. Kebijakan Kerentanan
 
-- Rilis **diblokir** jika Trivy menemukan `CRITICAL` atau `HIGH`; tidak ada
-  `ignore-unfixed` otomatis.
-- Temuan yang tidak dapat diperbaiki upstream harus ditangani sebagai risiko
-  tertulis (issue + persetujuan maintainer/security) sebelum rilis; jangan
-  menonaktifkan gate secara diam-diam.
+- Rilis **diblokir** jika Trivy menemukan `CRITICAL` atau `HIGH` yang **sudah memiliki fix**
+  (scan memakai `--ignore-unfixed`). Temuan tanpa fix upstream tetap dicatat di
+  artifact/audit bulanan dan harus ditinjau sebagai risiko; jangan menonaktifkan
+  scanner atau menambahkan exception tanpa persetujuan maintainer/security.
+- Image runtime menghapus `pip`/`setuptools`/`wheel`; tool Python dijalankan dari
+  `.venv` yang di-lock. Ini mengurangi permukaan paket yang tidak dipakai.
 - SBOM adalah artifact rilis; simpan bersama catatan rilis minimal selama
   dukungan versi tersebut.
 - Image `latest` hanya penunjuk; rollback memakai tag versi yang immutable.

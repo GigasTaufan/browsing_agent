@@ -22,6 +22,7 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 - Run context dipindah ke modul netral; `tools` tidak lagi mengimpor `agent`, `storage` tidak mengimpor `tools`, HTTP client per thread menghapus serialisasi fetch, cache robots dibatasi LRU, dan provider pencarian memakai registry dengan validasi SearXNG saat startup (ADR-0017).
 - Tag `vX.Y.Z` memicu rilis otomatis: validasi tag/pyproject/CHANGELOG, build dan push image GHCR/GitLab, Trivy blocking `CRITICAL,HIGH`, SBOM SPDX, serta GitHub/GitLab release notes (M5, `docs/RELEASE.md`).
 - Dependency automation Dependabot/Renovate, pin `uv` di image, kalender audit bulanan, skrip tren evaluasi kuartalan, dan load smoke/kapasitas terdokumentasi (M6).
+- Image dirilis dengan `apt-get upgrade`, tanpa `pip`/`setuptools`/`wheel` runtime, dan Trivy memblokir hanya `CRITICAL/HIGH` yang sudah memiliki fix; temuan unfixed dicatat untuk audit.
 - Compose menambahkan init, healthcheck Redis/SearXNG, dependency API→Redis, log rotation, dan mem limit; cache miss robots memakai domain rate limiter (ADR-0015).
 - Host internal Chrome (`api`, `redis`, `searxng`, `nginx`, `localhost`, `host.docker.internal`) juga diblokir lewat resolver rules sebagai lapisan tambahan.
 

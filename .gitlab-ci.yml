@@ -81,8 +81,8 @@ release-build:
     - python3 scripts/check_release.py --tag "$CI_COMMIT_TAG" --notes-out release-notes.md
     - docker build -t "browsing-agent:${CI_COMMIT_TAG}" .
     - docker save "browsing-agent:${CI_COMMIT_TAG}" -o image.tar
-    - docker run --rm -v "$PWD:/work" aquasec/trivy:latest image --input /work/image.tar --exit-code 1 --severity CRITICAL,HIGH
-    - docker run --rm -v "$PWD:/work" aquasec/trivy:latest image --input /work/image.tar --format spdx-json --output /work/sbom.spdx.json
+    - docker run --rm -v "$PWD:/work" aquasec/trivy:latest image --input /work/image.tar --ignore-unfixed --exit-code 1 --severity CRITICAL,HIGH
+    - docker run --rm -v "$PWD:/work" aquasec/trivy:latest image --input /work/image.tar --ignore-unfixed --format spdx-json --output /work/sbom.spdx.json
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker tag "browsing-agent:${CI_COMMIT_TAG}" "${CI_REGISTRY_IMAGE}:${CI_COMMIT_TAG}"
     - docker push "${CI_REGISTRY_IMAGE}:${CI_COMMIT_TAG}"

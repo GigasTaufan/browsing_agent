@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import config
+from agent.planner import AgentTimeoutError
 from policy.guardrails import is_url_blocked
 
 # Cache robots.txt parser per domain: {domain: RobotFileParser}
@@ -25,20 +26,34 @@ def _get_robots_url(target_url: str) -> str:
     return urljoin(base, "/robots.txt")
 
 
-def _open_robots(request: urllib.request.Request):
+def _open_robots(
+    request: urllib.request.Request,
+    timeout: float | None = None,
+    deadline: float | None = None,
+):
     """Buka robots.txt dengan redirect handler yang memvalidasi setiap target."""
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
-    return opener.open(request, timeout=config.REQUEST_TIMEOUT)
+    request_timeout = (
+        config.REQUEST_TIMEOUT
+        if timeout is None
+        else min(config.REQUEST_TIMEOUT, max(0.0, timeout))
+    )
+    if request_timeout <= 0:
+        raise AgentTimeoutError("Batas waktu request telah tercapai.")
+    opener = urllib.request.build_opener(_SafeRedirectHandler(deadline))
+    return opener.open(request, timeout=request_timeout)
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Tolak redirect robots.txt menuju URL yang diblokir guardrail."""
 
-    def __init__(self):
+    def __init__(self, deadline: float | None = None):
         super().__init__()
-        self.max_redirections = config.FETCH_MAX_REDIRECTS
+        self.max_redirections = config.FETCH_MAX_REDIRECTS  # type: ignore[misc]
+        self.deadline = deadline
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            raise AgentTimeoutError("Batas waktu request telah tercapai.")
         target = urljoin(req.full_url, newurl)
         blocked, reason = is_url_blocked(target)
         if blocked:
@@ -52,13 +67,21 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, target)
 
 
-def _fetch_robots_txt(robots_url: str) -> RobotFileParser:
+def _fetch_robots_txt(robots_url: str, timeout: float | None = None) -> RobotFileParser:
     """
     Ambil dan parse robots.txt dari URL.
     Gunakan timeout dan user-agent yang transparan.
     """
     rp = RobotFileParser()
     rp.set_url(robots_url)
+    deadline = None if timeout is None else time.monotonic() + timeout
+    request_timeout = (
+        config.REQUEST_TIMEOUT
+        if timeout is None
+        else min(config.REQUEST_TIMEOUT, max(0.0, timeout))
+    )
+    if request_timeout <= 0:
+        raise AgentTimeoutError("Batas waktu request telah tercapai.")
 
     try:
         req = urllib.request.Request(
@@ -66,9 +89,13 @@ def _fetch_robots_txt(robots_url: str) -> RobotFileParser:
             headers={"User-Agent": config.USER_AGENT},
             method="GET",
         )
-        with _open_robots(req) as response:
+        with _open_robots(req, timeout=request_timeout, deadline=deadline) as response:
             # Parse langsung dari bytes response
             rp.parse(response.read().decode("utf-8", errors="replace").splitlines())
+        if deadline is not None and time.monotonic() >= deadline:
+            raise AgentTimeoutError("Batas waktu request telah tercapai.")
+    except AgentTimeoutError:
+        raise
     except Exception as e:
         # 404 = robots.txt tidak ada -> RFC 9309: semua diizinkan.
         # Error lain (timeout, 5xx, DNS): ikut kebijakan ROBOTS_FAIL_OPEN.
@@ -84,7 +111,7 @@ def _fetch_robots_txt(robots_url: str) -> RobotFileParser:
     return rp
 
 
-def get_robots_parser(target_url: str) -> RobotFileParser:
+def get_robots_parser(target_url: str, timeout: float | None = None) -> RobotFileParser:
     """
     Mengembalikan RobotFileParser untuk domain dari URL target.
     Menggunakan cache dengan TTL 1 jam.
@@ -97,13 +124,17 @@ def get_robots_parser(target_url: str) -> RobotFileParser:
     # Cache miss atau cache expired
     if domain not in _robots_cache or (now - _cache_timestamp.get(domain, 0)) > _CACHE_TTL_SECONDS:
         robots_url = _get_robots_url(target_url)
-        _robots_cache[domain] = _fetch_robots_txt(robots_url)
+        _robots_cache[domain] = _fetch_robots_txt(robots_url, timeout=timeout)
         _cache_timestamp[domain] = now
 
     return _robots_cache[domain]
 
 
-def is_url_allowed(target_url: str, user_agent: str | None = None) -> bool:
+def is_url_allowed(
+    target_url: str,
+    user_agent: str | None = None,
+    timeout: float | None = None,
+) -> bool:
     """
     Cek apakah URL diizinkan oleh robots.txt domain-nya.
     Meng-handle edge case: jika robots.txt tidak bisa di-fetch, asumsikan diizinkan.
@@ -112,7 +143,7 @@ def is_url_allowed(target_url: str, user_agent: str | None = None) -> bool:
         return False  # URL tidak valid — tolak
 
     ua = user_agent or config.USER_AGENT
-    rp = get_robots_parser(target_url)
+    rp = get_robots_parser(target_url, timeout=timeout)
 
     # Jika cache menggunakan fallback allow_all, langsung return True
     if getattr(rp, "allow_all", False):
@@ -120,6 +151,8 @@ def is_url_allowed(target_url: str, user_agent: str | None = None) -> bool:
 
     try:
         return rp.can_fetch(ua, target_url)
+    except AgentTimeoutError:
+        raise
     except Exception as e:
         print(f"[Robots Policy]: Error parsing robots.txt untuk {target_url}: {e}")
         return config.ROBOTS_FAIL_OPEN  # Fail-open default: izinkan jika parser error

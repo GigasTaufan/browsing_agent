@@ -1,5 +1,6 @@
 """Contract tests for the authenticated API without LLM or network access."""
 
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -45,6 +46,18 @@ class StubLimiter:
         return self.decision
 
 
+class SlowTimeoutAgent:
+    """LLM stub yang gagal setelah deadline lewat."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def invoke(self, payload):
+        self.calls += 1
+        time.sleep(0.05)
+        raise RuntimeError("provider timeout after work")
+
+
 @pytest.fixture(autouse=True)
 def web_evidence(monkeypatch):
     """Stub batas HTTP/search tanpa jaringan; pipeline grounding tetap dijalankan."""
@@ -54,7 +67,7 @@ def web_evidence(monkeypatch):
     monkeypatch.setattr(
         search_module,
         "_search_ddgs",
-        lambda query: [
+        lambda query, timeout=None: [
             search_module.SearchResult(
                 title="Example article",
                 url="https://example.com/article",
@@ -63,7 +76,7 @@ def web_evidence(monkeypatch):
         ],
     )
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url: True)
+    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url, timeout=None: True)
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
     fetcher.fetch.return_value = (
@@ -203,6 +216,46 @@ def test_expired_agent_deadline_returns_504_without_running_agent(api_client, mo
     assert response.status_code == 504
     assert response.json()["error"]["code"] == "request_timeout"
     assert agent.calls == []
+
+
+def test_late_llm_failure_returns_504_and_releases_semaphore(monkeypatch):
+    monkeypatch.setattr(config, "API_ALLOWED_KEYS", (API_KEY,))
+    monkeypatch.setattr(config, "RATE_LIMIT_REDIS_URL", None)
+    monkeypatch.setattr(config, "AGENT_REQUEST_TIMEOUT", 0.01)
+    monkeypatch.setattr(config, "MAX_CONCURRENT_AGENT_RUNS", 1)
+    agent = SlowTimeoutAgent()
+
+    with TestClient(
+        create_app(agent_factory=lambda: agent), raise_server_exceptions=False
+    ) as client:
+        response = client.post(
+            "/api/v1/ask",
+            headers={"Authorization": f"Bearer {API_KEY}"},
+            json={"question": "Question"},
+        )
+        metrics = client.get("/metrics", headers={"Authorization": f"Bearer {API_KEY}"}).text
+        semaphore = client.app.state.concurrency_semaphore
+
+        assert response.status_code == 504
+        assert response.json()["error"]["code"] == "request_timeout"
+        assert 'browsing_agent_requests_total{outcome="timeout"} 1' in metrics
+        assert 'outcome="error"' not in metrics
+        assert agent.calls == 1
+        assert semaphore.acquire(blocking=False)
+        semaphore.release()
+
+
+def test_default_agent_factory_disables_llm_retries(monkeypatch):
+    from api import _default_agent_factory
+
+    load = Mock(return_value=object())
+    define = Mock(return_value=object())
+    monkeypatch.setattr("api.load_llm", load)
+    monkeypatch.setattr("api.define_agent", define)
+
+    _default_agent_factory()
+
+    load.assert_called_once_with(max_retries=0)
 
 
 def test_health_check_is_public_and_does_not_expose_configuration(api_client):

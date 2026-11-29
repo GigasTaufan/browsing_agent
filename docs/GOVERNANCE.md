@@ -23,10 +23,10 @@ harus ditinjau ulang.
 
 ## 2. Service Level Objectives (proposal)
 
-Target berikut adalah baseline yang harus disetujui. Konfigurasi saat ini **belum
-menjamin** target latency: Nginx memakai default 60 detik untuk `/api/`, sedangkan
-satu request agent dapat menjalankan beberapa panggilan LLM dan fetch. ADLC M2
-menyelaraskan timeout dan deadline request.
+Target berikut adalah baseline yang harus disetujui. Konfigurasi saat ini memakai
+deadline request 120 detik dan Nginx 190 detik; satu panggilan LLM pada agent
+path dibatasi 60 detik tanpa retry SDK. Target p99 120 detik belum terpenuhi
+karena overrun satu panggilan LLM; lihat catatan deadline di bawah.
 
 | SLO | Target proposal | Cara ukur | Catatan |
 |---|---|---|---|

@@ -35,7 +35,7 @@ def web(monkeypatch):
     monkeypatch.setattr(config, "MAX_URLS_PER_QUERY", 3)
     monkeypatch.setattr(config, "MAX_TOOL_CALLS", 5)
     monkeypatch.setattr(fetch_module, "is_url_blocked", lambda url: (False, ""))
-    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url: True)
+    monkeypatch.setattr(fetch_module, "is_url_allowed", lambda url, timeout=None: True)
     monkeypatch.setattr(fetch_module, "_rate_limiter", Mock())
     fetcher = Mock(max_retries=1)
     fetcher.fetch.side_effect = lambda url, timeout=None: (
@@ -50,7 +50,7 @@ def web(monkeypatch):
 def test_reformulates_and_follows_up_until_competitor_evidence(web, monkeypatch):
     queries = []
 
-    def search(query):
+    def search(query, timeout=None):
         queries.append(query)
         if query == "SIP trunk Telkom":
             return [
@@ -134,7 +134,7 @@ def test_invalid_decision_ids_cannot_invent_sources(web, monkeypatch):
     monkeypatch.setattr(
         search_module,
         "_search_ddgs",
-        lambda query: [
+        lambda query, timeout=None: [
             search_module.SearchResult(title="Produk", url="https://vendor.example/", snippet="SIP")
         ],
     )

@@ -11,7 +11,7 @@ from ddgs import DDGS
 from pydantic import BaseModel
 
 import config
-from agent.planner import check_and_increment
+from agent.planner import AgentTimeoutError, check_and_increment, get_run_state
 
 
 class SearchResult(BaseModel):
@@ -48,12 +48,17 @@ def _rank_and_dedup(results: list[SearchResult], max_results: int) -> list[Searc
     return ranked[:max_results]
 
 
-def _search_ddgs(query: str) -> list[SearchResult]:
+def _search_ddgs(query: str, timeout: float | None = None) -> list[SearchResult]:
     """Pencarian via DuckDuckGo (ddgs). Retry ladder dari DDG_RETRY_BACKENDS."""
     backends = config.DDG_RETRY_BACKENDS
     last_error: Exception | None = None
+    deadline = None if timeout is None else time.monotonic() + timeout
 
     for attempt, backend in enumerate(backends, start=1):
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgentTimeoutError("Batas waktu request telah tercapai.")
         try:
             ddgs_backend = "duckduckgo" if backend == "lite" else backend
             with DDGS() as ddgs:
@@ -63,6 +68,8 @@ def _search_ddgs(query: str) -> list[SearchResult]:
                     max_results=config.SEARCH_CANDIDATE_LIMIT,
                 )
 
+            if deadline is not None and time.monotonic() >= deadline:
+                raise AgentTimeoutError("Batas waktu request telah tercapai.")
             if results:
                 return [
                     SearchResult(title=result["title"], url=result["href"], snippet=result["body"])
@@ -72,6 +79,8 @@ def _search_ddgs(query: str) -> list[SearchResult]:
             # Hasil kosong — coba backend berikutnya
             print(f"[Search Tool]: Backend '{backend}' return kosong, coba fallback...")
 
+        except AgentTimeoutError:
+            raise
         except Exception as e:
             last_error = e
             print(
@@ -79,19 +88,34 @@ def _search_ddgs(query: str) -> list[SearchResult]:
                 f"(attempt {attempt}/{len(backends)}): {e}"
             )
             if attempt < len(backends):
-                time.sleep(attempt * config.DDG_RETRY_DELAY_SECONDS)
+                if deadline is None:
+                    wait = attempt * config.DDG_RETRY_DELAY_SECONDS
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise AgentTimeoutError("Batas waktu request telah tercapai.") from e
+                    wait = min(attempt * config.DDG_RETRY_DELAY_SECONDS, remaining)
+                time.sleep(wait)
             continue
 
     raise RuntimeError(f"DuckDuckGo gagal setelah {len(backends)} attempts. Error: {last_error}")
 
 
-def _search_searxng(query: str) -> list[SearchResult]:
+def _search_searxng(query: str, timeout: float | None = None) -> list[SearchResult]:
     """Pencarian via SearXNG JSON API (self-hosted, tanpa API key)."""
     if not config.SEARXNG_BASE_URL:
         raise RuntimeError("SEARXNG_BASE_URL belum dikonfigurasi.")
 
+    request_timeout = (
+        config.REQUEST_TIMEOUT
+        if timeout is None
+        else min(config.REQUEST_TIMEOUT, max(0.0, timeout))
+    )
+    if request_timeout <= 0:
+        raise AgentTimeoutError("Batas waktu request telah tercapai.")
+
     url = f"{config.SEARXNG_BASE_URL.rstrip('/')}/search"
-    with httpx.Client(timeout=config.REQUEST_TIMEOUT) as client:
+    with httpx.Client(timeout=request_timeout) as client:
         response = client.get(
             url,
             params={"q": query, "format": "json", "safesearch": config.SEARXNG_SAFESEARCH},
@@ -133,11 +157,14 @@ def _record_provider_attributes(provider_name: str, fallback_used: bool) -> None
         pass
 
 
-def search_web(query: str) -> list[SearchResult]:
+def search_web(query: str, timeout: float | None = None) -> list[SearchResult]:
     """Pencarian bertipe dengan provider/fallback dan kuota search_tool."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    if deadline is not None and deadline <= time.monotonic():
+        raise AgentTimeoutError("Batas waktu request telah tercapai.")
     check_and_increment("search_tool", config.MAX_TOOL_CALLS)
     print(f"\n[Search Tool]: Searching '{query}'...")
-    providers: dict[str, Callable[[str], list[SearchResult]]] = {
+    providers: dict[str, Callable[[str, float | None], list[SearchResult]]] = {
         "duckduckgo": _search_ddgs,
         "searxng": _search_searxng,
     }
@@ -156,16 +183,32 @@ def search_web(query: str) -> list[SearchResult]:
         ]
     last_error: Exception | None = None
     for provider_name in order:
+        if deadline is None:
+            remaining = None
+        else:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgentTimeoutError("Batas waktu request telah tercapai.")
         try:
             results = _rank_and_dedup(
-                providers[provider_name](query), config.SEARCH_CANDIDATE_LIMIT
+                providers[provider_name](query, remaining),
+                config.SEARCH_CANDIDATE_LIMIT,
             )
+            if deadline is not None and time.monotonic() >= deadline:
+                raise AgentTimeoutError("Batas waktu request telah tercapai.")
             if results:
                 _record_provider_attributes(provider_name, fallback_used=provider_name != primary)
                 return results
+        except AgentTimeoutError:
+            raise
         except Exception as exc:
+            state = get_run_state()
+            if state is not None:
+                state.check_deadline()
             last_error = exc
             print(f"[Search Tool]: Provider '{provider_name}' gagal: {exc}")
+    if deadline is not None and time.monotonic() >= deadline:
+        raise AgentTimeoutError("Batas waktu request telah tercapai.")
     if last_error is not None:
         raise RuntimeError(
             f"[Search Tool]: Tidak dapat melakukan pencarian. Error: {last_error}"

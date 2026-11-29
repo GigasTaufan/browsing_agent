@@ -19,6 +19,9 @@ Audit 2026-11-28 mencatat REL-01 dan REL-03.
   metrik `outcome="timeout"`. CLI menampilkan pesan timeout tanpa traceback.
 - Nginx `/api/` dan `/ui-api/` memakai `proxy_read_timeout`/`proxy_send_timeout`
   **190 detik** (120 deadline + satu LLM call 60 detik + margin).
+- Agent API/CLI membuat LLM dengan `max_retries=0`; `LLM_MAX_RETRIES` hanya
+  berlaku untuk pemanggil non-agent (mis. evaluasi). Satu panggilan LLM
+  maksimum `LLM_TIMEOUT` (60 detik), termasuk bila provider mengirim 5xx.
 - `BROWSER_PAGE_LOAD_TIMEOUT=30`: `set_page_load_timeout` dan `set_script_timeout`
   dipasang pada browser; per request nilainya di-clamp ke sisa deadline, begitu
   juga `WebDriverWait`.
@@ -30,8 +33,14 @@ Audit 2026-11-28 mencatat REL-01 dan REL-03.
 - Request yang melewati deadline berhenti secara kooperatif dan tidak menahan
   semaphore setelah worker selesai.
 - Satu panggilan LLM yang sudah berjalan tidak dapat diinterupsi; overrun
-  maksimum `LLM_TIMEOUT` (60 detik). Target p99 120 detik di GOVERNANCE belum
-  terpenuhi (efektif sekitar 180 detik) sampai ada pembatalan/async job.
+  maksimum `LLM_TIMEOUT` (60 detik). Sintesis yang selesai setelah deadline
+  dikonversi menjadi 504. Target p99 120 detik di GOVERNANCE belum terpenuhi
+  (efektif sekitar 180 detik) sampai ada pembatalan/async job.
+- Jika Nginx mencapai 190 detik lebih dulu, body 504 berasal dari Nginx dan
+  berbeda dari envelope API `request_timeout`.
+- Guardrail DNS memakai resolver sistem tanpa watchdog; panggilan pustaka DDGS
+  dan body yang dikirim perlahan juga tidak dapat diinterupsi. Robots dan
+  search di-clamp sejauh API-nya memungkinkan.
 - `.env` wajib menambahkan dua variabel baru. Nginx 190 detik harus diselaraskan
   bila nilai deadline/LLM berubah.
 - Test: `tests/test_limits.py`, `tests/test_research.py`, `tests/test_api.py`,

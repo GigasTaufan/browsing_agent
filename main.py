@@ -293,6 +293,7 @@ def _run_agent(
         try:
             evidence = collect_evidence(agent, question)
         except ResearchError:
+            state.check_deadline()
             return AgentRunResult(
                 answer="Penilaian riset tidak menghasilkan keputusan yang valid. "
                 "Saya tidak akan memberikan jawaban tanpa bukti terverifikasi. Silakan coba lagi.",
@@ -302,6 +303,7 @@ def _run_agent(
         if verbose and evidence:
             print(f"[Planner]: Menyintesis dari {len(evidence)} sumber web.")
         draft = invoke_synthesis(agent, question, evidence)
+        state.check_deadline()
         return finalize_answer(draft.raw_answer, evidence)
 
 
@@ -336,8 +338,8 @@ def main():
     # 0) Aktifkan MLflow tracing (opsional)
     setup_tracing(verbose=verbose)
 
-    # 1) Load LLM
-    llm = load_llm(verbose=verbose)
+    # 1) Load LLM (tanpa retry SDK; deadline request mengatur batas total)
+    llm = load_llm(verbose=verbose, max_retries=0)
 
     # 3) Create Agent (sintesis tanpa tool-calling)
     agent = define_agent(model=llm, system_prompt=build_system_prompt())

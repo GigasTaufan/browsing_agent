@@ -5,12 +5,18 @@ from unittest.mock import Mock, patch
 import pytest
 
 import config
+from agent.planner import AgentTimeoutError
 from tools import search as search_module
 
 
 def _set_config(monkeypatch, **kwargs):
     for name, value in kwargs.items():
         monkeypatch.setattr(search_module.config, name, value)
+
+
+def test_search_deadline_expired_raises():
+    with pytest.raises(AgentTimeoutError):
+        search_module.search_web("test", timeout=0)
 
 
 def test_searxng_provider_maps_json_results(monkeypatch):

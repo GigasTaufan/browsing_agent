@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 import config
 import oplog
-from agent.planner import ToolLimitReached, get_run_state
+from agent.planner import AgentTimeoutError, ToolLimitReached, get_run_state
 from policy.guardrails import is_query_blocked
 from storage.evidence import EvidenceItem
 from tools.fetch import browse_tool
@@ -80,7 +80,15 @@ def _decide[Decision: BaseModel](
         },
         ensure_ascii=False,
     )
-    response = agent.invoke({"messages": [{"role": "user", "content": request}]})
+    try:
+        response = agent.invoke({"messages": [{"role": "user", "content": request}]})
+    except AgentTimeoutError:
+        raise
+    except Exception:
+        state = get_run_state()
+        if state is not None:
+            state.check_deadline()
+        raise
     messages = response.get("messages", [])
     text = messages[-1].content if messages else ""
     if not isinstance(text, str):
@@ -135,7 +143,7 @@ def collect_evidence(agent, question: str) -> list[ResearchEvidence]:
         if queries and state.tool_calls["search_tool"] < config.MAX_TOOL_CALLS:
             query = queries.popleft()
             try:
-                results = search_web(query)
+                results = search_web(query, timeout=state.remaining_seconds())
             except ToolLimitReached:
                 break
             except RuntimeError:

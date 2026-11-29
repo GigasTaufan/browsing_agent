@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import policy.robots as robots
+from agent.planner import AgentTimeoutError
 from policy.robots import is_url_allowed
 
 
@@ -134,6 +135,11 @@ def test_redirect_handler_uses_configured_limit(monkeypatch):
     handler = robots._SafeRedirectHandler()
 
     assert handler.max_redirections == 3
+
+
+def test_robots_deadline_expired_raises():
+    with pytest.raises(AgentTimeoutError):
+        is_url_allowed("https://example.com/page", timeout=0)
 
 
 def test_open_robots_uses_safe_redirect_handler(monkeypatch):

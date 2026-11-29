@@ -602,3 +602,32 @@ def test_browser_fallback_sets_page_and_script_timeouts(fetcher, monkeypatch):
     assert "Browser article" in result
     driver.set_page_load_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)
     driver.set_script_timeout.assert_called_once_with(config.BROWSER_PAGE_LOAD_TIMEOUT)
+
+
+def test_browser_timeout_while_waiting_for_lock(fetcher, monkeypatch):
+    monkeypatch.setattr(config, "BROWSER_FALLBACK_ENABLED", True)
+    fetcher.fetch.return_value = (200, "text/html", "<body>short</body>")
+    fetcher.last_url = "https://final.example/page"
+    driver = Mock()
+    driver.current_url = "https://final.example/page"
+    driver.find_element.return_value = SimpleNamespace(text="Browser article")
+    monkeypatch.setattr(fetch, "_get_browser", lambda: driver)
+    monkeypatch.setattr(fetch, "is_url_blocked", lambda url: (False, ""))
+    lock = fetch._browser_lock
+    lock.acquire()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+
+            def run():
+                with AgentRunState(deadline=time.monotonic() + 0.05):
+                    return fetch.browse_tool.invoke({"url": "https://example.com/a"})
+
+            future = pool.submit(run)
+            time.sleep(0.1)
+            lock.release()
+            with pytest.raises(AgentTimeoutError):
+                future.result(timeout=2)
+        driver.get.assert_not_called()
+    finally:
+        if lock.locked():
+            lock.release()

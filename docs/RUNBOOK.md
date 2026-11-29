@@ -109,8 +109,8 @@ Aksi: tracing bersifat non-fatal — agent tetap jalan. Cek konektivitas
 - `server_busy`: konkurensi penuh (`MAX_CONCURRENT_AGENT_RUNS`, default 4) — naikkan hanya jika resource memadai (setiap run memakai Chrome/LLM call).
 
 ### 504 request_timeout
-Gejala: API membalas `504` `request_timeout` setelah deadline `AGENT_REQUEST_TIMEOUT` (120 detik);
-Nginx menunggu hingga 190 detik.
+Gejala: API membalas `504` JSON `request_timeout` setelah deadline `AGENT_REQUEST_TIMEOUT` (120 detik);
+Nginx menunggu hingga 190 detik dan dapat mengembalikan 504 miliknya sendiri (body berbeda) jika batas itu terlampaui.
 Aksi: cek LLM/fetch yang lambat; naikkan deadline hanya jika resource memadai,
 lalu selaraskan `proxy_read_timeout`/`proxy_send_timeout` Nginx (ADR-0014).
 

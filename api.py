@@ -49,7 +49,7 @@ class AskResponse(BaseModel):
 
 
 def _default_agent_factory():
-    model = load_llm()
+    model = load_llm(max_retries=0)
     return define_agent(model=model, system_prompt=build_system_prompt())
 
 

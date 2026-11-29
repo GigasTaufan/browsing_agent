@@ -279,7 +279,8 @@ def browse_tool(url: str) -> str:
             )
 
     # 3) Robots.txt check
-    if not is_url_allowed(url):
+    remaining = state.remaining_seconds() if state is not None else None
+    if not is_url_allowed(url, timeout=remaining):
         return f"[Robots Policy]: URL '{url}' tidak diizinkan oleh robots.txt."
 
     # 4) Rate limit
@@ -327,25 +328,32 @@ def browse_tool(url: str) -> str:
         blocked, reason = is_url_blocked(final_url)
         if blocked:
             return reason
-        if state is not None:
-            state.check_deadline()
-        remaining = state.remaining_seconds() if state is not None else None
-        page_timeout: float = config.BROWSER_PAGE_LOAD_TIMEOUT
-        if remaining is not None:
-            page_timeout = min(page_timeout, remaining)
-        if page_timeout <= 0:
-            raise AgentTimeoutError("Batas waktu request telah tercapai.")
         print("[Browser Tool]: Teks halaman terlalu pendek, mencoba fallback via Selenium...")
         try:
             with _browser_lock:
                 driver = _get_browser()
+                if state is not None:
+                    state.check_deadline()
+                remaining = state.remaining_seconds() if state is not None else None
+                page_timeout: float = config.BROWSER_PAGE_LOAD_TIMEOUT
+                if remaining is not None:
+                    page_timeout = min(page_timeout, remaining)
+                if page_timeout <= 0:
+                    raise AgentTimeoutError("Batas waktu request telah tercapai.")
                 driver.set_page_load_timeout(page_timeout)
                 driver.set_script_timeout(page_timeout)
                 driver.get(final_url)
-                # Explicit wait: deteksi <body> hadir, maksimal BROWSER_WAIT_TIMEOUT detik.
-                body_element = WebDriverWait(
-                    driver, min(config.BROWSER_WAIT_TIMEOUT, page_timeout)
-                ).until(EC.presence_of_element_located((By.TAG_NAME, "body")))
+                if state is not None:
+                    state.check_deadline()
+                remaining = state.remaining_seconds() if state is not None else None
+                wait_timeout: float = config.BROWSER_WAIT_TIMEOUT
+                if remaining is not None:
+                    wait_timeout = min(wait_timeout, remaining)
+                if wait_timeout <= 0:
+                    raise AgentTimeoutError("Batas waktu request telah tercapai.")
+                body_element = WebDriverWait(driver, wait_timeout).until(
+                    EC.presence_of_element_located((By.TAG_NAME, "body"))
+                )
                 current_url = getattr(driver, "current_url", None)
                 if not isinstance(current_url, str) or not current_url:
                     return "[Guardrail]: URL akhir browser tidak dapat diverifikasi."
@@ -362,6 +370,8 @@ def browse_tool(url: str) -> str:
 
             print(f"[Browser Tool]: Sukses fetch via fallback browser ({len(cleaned)} chars).")
             return _truncated_for_llm(extracted)
+        except AgentTimeoutError:
+            raise
         except Exception as e:
             return f"[Browser Tool]: Fallback browser gagal: {e}"
 

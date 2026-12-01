@@ -79,10 +79,22 @@ _PLACEHOLDER_MARKERS = ("replace-with", "your-", "changeme", "dummy", "placehold
 _NGINX_SAFE_KEY = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
 
 
+def _is_placeholder(value: str) -> bool:
+    lowered = value.casefold()
+    return any(marker in lowered for marker in _PLACEHOLDER_MARKERS) or lowered.endswith("-here")
+
+
+def _validate_provider_secret(name: str, value: str) -> None:
+    """Tolak placeholder kredensial provider; panjangnya ditentukan provider."""
+    if _is_placeholder(value):
+        raise ValueError(
+            f"{name} masih memakai nilai placeholder; ganti dengan nilai acak yang unik."
+        )
+
+
 def _validate_secret(name: str, value: str) -> None:
     """Tolak secret placeholder atau terlalu lemah tanpa mencetak nilainya."""
-    lowered = value.casefold()
-    if any(marker in lowered for marker in _PLACEHOLDER_MARKERS) or lowered.endswith("-here"):
+    if _is_placeholder(value):
         raise ValueError(
             f"{name} masih memakai nilai placeholder; ganti dengan nilai acak yang unik."
         )
@@ -214,9 +226,9 @@ if UI_API_KEY not in API_ALLOWED_KEYS or UI_TO_API_KEY not in API_ALLOWED_KEYS:
 # --- LLM (provider utama ModelHub; Azure hanya fallback) ---
 # Keduanya opsional satu per satu, tetapi minimal satu provider harus lengkap.
 if AZURE_OPENAI_API_KEY:
-    _validate_secret("AZURE_OPENAI_API_KEY", AZURE_OPENAI_API_KEY)
+    _validate_provider_secret("AZURE_OPENAI_API_KEY", AZURE_OPENAI_API_KEY)
 if MODELHUB_API_KEY:
-    _validate_secret("MODELHUB_API_KEY", MODELHUB_API_KEY)
+    _validate_provider_secret("MODELHUB_API_KEY", MODELHUB_API_KEY)
     if not MODELHUB_BASE_URL or not MODELHUB_MODEL_NAME:
         raise ValueError(
             "MODELHUB_BASE_URL dan MODELHUB_MODEL_NAME wajib diisi jika MODELHUB_API_KEY digunakan."

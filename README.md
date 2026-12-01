@@ -119,7 +119,7 @@ uv run python -m pytest tests/
 
 ## Konfigurasi Environment
 
-Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `config.py` tidak menyimpan nilai default; variabel yang hilang membuat startup gagal cepat (fail-fast) dengan pesan error yang menyebut nama variabelnya. Kolom "Default" di bawah adalah nilai referensi dari `.env.example`. Secret (API key, UI key, provider key, `SEARXNG_SECRET`) ditolak saat startup jika memakai placeholder, <32 karakter, atau <8 karakter unik; key lama yang pendek harus dirotasi.
+Semua parameter operasional wajib ada di `.env` — salin dari `.env.example`. `config.py` tidak menyimpan nilai default; variabel yang hilang membuat startup gagal cepat (fail-fast) dengan pesan error yang menyebut nama variabelnya. Kolom "Default" di bawah adalah nilai referensi dari `.env.example`. Secret yang diterbitkan aplikasi (`API_ALLOWED_KEYS`, `UI_API_KEY`, `UI_TO_API_KEY`, `SEARXNG_SECRET`) ditolak saat startup jika memakai placeholder, <32 karakter, atau <8 karakter unik. Kredensial milik provider (`MODELHUB_API_KEY`, `AZURE_OPENAI_API_KEY`) hanya ditolak jika kosong atau masih placeholder; panjangnya ditentukan provider.
 
 | Variabel | Default | Keterangan |
 |----------|---------|------------|

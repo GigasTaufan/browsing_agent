@@ -417,6 +417,35 @@ def test_valid_long_secrets_accepted(monkeypatch):
     assert reloaded.SEARXNG_SECRET == _VALID_SEARXNG_SECRET
 
 
+def test_short_modelhub_key_accepted(monkeypatch):
+    """Panjang kredensial provider ditentukan provider, bukan aplikasi."""
+    _isolate_env(monkeypatch)
+    _clear_llm_keys(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    modelhub_key = "test-modelhub-key-abc123"
+    monkeypatch.setenv("MODELHUB_API_KEY", modelhub_key)
+    monkeypatch.setenv("MODELHUB_BASE_URL", "https://modelhub.example/v1")
+    monkeypatch.setenv("MODELHUB_MODEL_NAME", "model")
+
+    reloaded = importlib.reload(config)
+
+    assert reloaded.MODELHUB_API_KEY == modelhub_key
+
+
+def test_short_azure_key_accepted(monkeypatch):
+    _isolate_env(monkeypatch)
+    _clear_llm_keys(monkeypatch)
+    _set_valid_api_keys(monkeypatch)
+    azure_key = "azure-key-0123456789"
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", azure_key)
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://azure.example/")
+    monkeypatch.setenv("AZURE_OPENAI_PREVIEW_API_VERSION", "2024-12-01-preview")
+
+    reloaded = importlib.reload(config)
+
+    assert reloaded.AZURE_OPENAI_API_KEY == azure_key
+
+
 def test_fetch_max_redirects_parsed(monkeypatch):
     monkeypatch.setenv("FETCH_MAX_REDIRECTS", "7")
 

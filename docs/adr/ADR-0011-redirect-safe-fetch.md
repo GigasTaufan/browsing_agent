@@ -21,8 +21,11 @@ dapat melewati guardrail.
   disimpan. Host internal (`api`, `redis`, `searxng`, `nginx`, `localhost`,
   `host.docker.internal`) diblokir lewat `--host-resolver-rules`; ini mitigasi
   best-effort sampai isolasi egress penuh di T1.6.
-- **Secret startup:** nilai placeholder, secret <32 karakter, atau <8 karakter
-  unik ditolak oleh `config.py` tanpa mencetak nilainya.
+- **Secret startup:** nilai placeholder ditolak untuk semua secret; secret yang
+  diterbitkan aplikasi juga ditolak jika <32 karakter atau <8 karakter unik.
+  Kredensial provider (`MODELHUB_API_KEY`, `AZURE_OPENAI_API_KEY`) tidak tunduk
+  pada batas panjang karena formatnya ditentukan provider. `config.py` menolak
+  tanpa mencetak nilainya.
 
 ## Consequences
 

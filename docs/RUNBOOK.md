@@ -48,9 +48,11 @@ Wajib di `.env` (gitignored): `MODELHUB_API_KEY` (atau kredensial Azure), `API_A
 `UI_API_KEY`, `UI_TO_API_KEY`. `config.py` memvalidasi semuanya saat startup (fail-fast);
 kedua key UI harus tercantum di `API_ALLOWED_KEYS`. Variabel operasional lain juga wajib — lihat `.env.example`.
 
-Secret (API key, UI key, provider key, `SEARXNG_SECRET`) harus minimal 32 karakter,
-minimal 8 karakter unik, dan bukan placeholder. Startup menolak nilai template
-`.env.example`; key lama yang pendek harus dirotasi.
+Secret yang diterbitkan aplikasi (`API_ALLOWED_KEYS`, `UI_API_KEY`, `UI_TO_API_KEY`,
+`SEARXNG_SECRET`) harus minimal 32 karakter, minimal 8 karakter unik, dan bukan
+placeholder. Kredensial provider (`MODELHUB_API_KEY`, `AZURE_OPENAI_API_KEY`) hanya
+dicek bukan placeholder karena panjangnya ditentukan provider. Startup menolak nilai
+template `.env.example`; secret aplikasi yang pendek harus dirotasi.
 
 `UI_API_KEY` dan `UI_TO_API_KEY` juga harus memakai karakter aman
 `[A-Za-z0-9._~+/=-]` agar tidak menyuntik konfigurasi Nginx.

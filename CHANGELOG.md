@@ -6,6 +6,8 @@ dan proyek mengikuti [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-01
+
 ### Fixed
 
 - Startup tidak lagi menolak `MODELHUB_API_KEY`/`AZURE_OPENAI_API_KEY` karena panjang; kredensial provider hanya dicek bukan placeholder. Batas <32 karakter dan <8 karakter unik tetap berlaku untuk secret yang diterbitkan aplikasi (`API_ALLOWED_KEYS`, `UI_API_KEY`, `UI_TO_API_KEY`, `SEARXNG_SECRET`).

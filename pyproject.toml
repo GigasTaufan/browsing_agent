@@ -1,6 +1,6 @@
 [project]
 name = "browsing-agent"
-version = "3.0.0"
+version = "3.0.1"
 description = "Agen browsing web dengan LLM ModelHub dan sumber jawaban."
 requires-python = ">=3.14"
 dependencies = [

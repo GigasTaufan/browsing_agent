@@ -137,7 +137,7 @@ def test_ipv6_lookup_failure_does_not_block_public_ipv4(monkeypatch):
     def getaddrinfo(host, port, family, *args, **kwargs):
         if family == socket.AF_INET:
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
-        raise OSError("no ipv6 record")
+        raise socket.gaierror(socket.EAI_NODATA, "no ipv6 record")
 
     monkeypatch.setattr("policy.guardrails.socket.getaddrinfo", getaddrinfo)
 
@@ -175,6 +175,21 @@ def test_resolve_url_target_returns_pinned_public_ip(monkeypatch):
         "policy.guardrails._resolve_answers",
         lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
     )
+
+    hostname, port, ip = resolve_url_target("https://example.com/article")
+
+    assert (hostname, port, ip) == ("example.com", 443, "93.184.216.34")
+
+
+def test_resolve_url_target_ignores_missing_aaaa_family(monkeypatch):
+    """Jalur egress tetap mem-pin alamat publik saat query AAAA gagal di container."""
+
+    def getaddrinfo(host, port, family, *args, **kwargs):
+        if family == socket.AF_INET:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+        raise socket.gaierror(socket.EAI_NODATA, "no ipv6 record")
+
+    monkeypatch.setattr("policy.guardrails.socket.getaddrinfo", getaddrinfo)
 
     hostname, port, ip = resolve_url_target("https://example.com/article")
 
